@@ -226,6 +226,15 @@
         ctx.beginPath(); ctx.arc(f[0], f[1], 9, 0, 2 * Math.PI); ctx.strokeStyle = "#ffd84d"; ctx.stroke();
       }
     }
+    // círculo em andamento (ferramenta Círculo): contorno, centro e o Ø
+    if (this.circ && this.circ.r > 0) {
+      const c = this.toScreen(this.circ.cx, this.circ.cy);
+      ctx.beginPath(); ctx.arc(c[0], c[1], this.circ.r * this.view.zoom, 0, 2 * Math.PI);
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.5; ctx.setLineDash([]); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(c[0] - 6, c[1]); ctx.lineTo(c[0] + 6, c[1]); ctx.moveTo(c[0], c[1] - 6); ctx.lineTo(c[0], c[1] + 6); ctx.stroke();
+      ctx.fillStyle = "#ffffff"; ctx.font = "12px Segoe UI, sans-serif";
+      ctx.fillText("Ø " + (2 * this.circ.r).toFixed(1) + " mm", c[0] + 10, c[1] - 10);
+    }
     // calibração da foto: pontos clicados na borda e o círculo ajustado
     if (this.tool === "calib") {
       const pts = this.calib;
@@ -252,6 +261,7 @@
       select: "Selecionar (V): clique numa forma, arraste pontos/alças · Alt+arrasto separa a alça · duplo clique alterna canto/curva · Del apaga",
       pen: "Caneta (P): clique = ponto de canto · clique e arraste = curva · clique no 1º ponto ou Enter fecha · Esc cancela · Backspace desfaz ponto",
       image: "Imagem (I): arraste = mover · setas = 0,5 mm (Shift 5 mm) · Shift+roda = escala 1% (Ctrl 0,1%) · Alt+roda = girar 0,5° (Ctrl 0,05°)",
+      circle: "Círculo (O): clique no centro e arraste até o raio · depois ajuste o Ø e o centro no painel",
       calib: "Calibrar (C): clique 3 ou mais pontos na borda do aro da foto (espalhados) · arraste um ponto para corrigir · Enter aplica · Backspace desfaz · Esc cancela",
     }[this.tool];
     const tgtHint = this.tool === "pen" && this.app.penTarget ? (this.app.penTarget.which === "outer" ? "REDESENHANDO a borda do chanfro · " : "REDESENHANDO o contorno interno · ") : "";
@@ -334,6 +344,7 @@
       if (im) this.drag = { mode: "image", w0: w, x0: im.x, y0: im.y };
       return;
     }
+    if (this.tool === "circle") { this.circ = { cx: w[0], cy: w[1], r: 0 }; this.drag = { mode: "circle" }; return; }
     if (this.tool === "pen") {
       if (!this.pen) this.pen = [];
       if (this.pen.length > 2 && this._near(w, this.pen[0])) { this._finishPen(); return; }
@@ -399,6 +410,7 @@
       this.app.onImage();
       return;
     }
+    if (d.mode === "circle") { this.circ.r = Math.hypot(w[0] - this.circ.cx, w[1] - this.circ.cy); return; }
     if (d.mode === "penHandle") {
       const n = d.node, hx = w[0] - n.x, hy = w[1] - n.y;
       if (Math.hypot(hx, hy) * this.view.zoom > 3) { n.ox = hx; n.oy = hy; n.ix = -hx; n.iy = -hy; }
@@ -436,6 +448,17 @@
     if (!d) return;
     if (d.mode === "handle" || d.mode === "node" || (d.mode === "shape" && d.moved)) this.app.onChange(true);
     if (d.mode === "image") this.app.onImage(true);
+    if (d.mode === "circle") {
+      const c = this.circ;
+      this.circ = null;
+      if (c && c.r * this.view.zoom > 4) {
+        const sh = this.app.newShape(circleNodes(c.cx, c.cy, c.r));
+        this.sel = sh.id; this.multi = new Set([sh.id]); this.selNode = -1;
+        this.app.setTool("select");
+        this.app.onSelect();
+        this.app.onChange(true);
+      }
+    }
   };
 
   Editor.prototype._dbl = function (e) {
@@ -489,6 +512,7 @@
     if (e.ctrlKey && k === "a") { e.preventDefault(); this.multi = new Set(this.shapes().map(s => s.id)); this.sel = this.shapes().length ? this.shapes()[0].id : null; this.app.onSelect(); return; }
     if (k === "v") this.app.setTool("select");
     else if (k === "p") this.app.setTool("pen");
+    else if (k === "o") this.app.setTool("circle");
     else if (k === "i") this.app.setTool("image");
     else if (k === "c" && this.app.state.image) this.app.setTool("calib");
     else if (this.tool === "calib" && k === "enter") this.app.applyCalib();
@@ -503,7 +527,7 @@
     }
     else if (k === "f") this.fit();
     else if (k === "enter" && this.pen) this._finishPen();
-    else if (k === "escape") { this.pen = null; this.drag = null; this.app.penTarget = null; }
+    else if (k === "escape") { this.circ = null; this.pen = null; this.drag = null; this.app.penTarget = null; }
     else if (k === "backspace" && this.pen) { this.pen.pop(); if (!this.pen.length) this.pen = null; e.preventDefault(); }
     else if (k === "delete" || k === "backspace") {
       const sel = this.selected();
@@ -540,6 +564,35 @@
     this.app.onChange(true);
   };
 
+  // círculo exato com 4 pontos de curva (alças de 0,5523·r), sentido anti-horário
+  const KAPPA = 0.5522847498;
+  function circleNodes(cx, cy, r) {
+    const k = KAPPA * r, out = [];
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2, c = Math.cos(a), s = Math.sin(a);
+      out.push({ x: cx + r * c, y: cy + r * s, ix: k * s, iy: -k * c, ox: -k * s, oy: k * c });
+    }
+    return out;
+  }
+  // a forma ainda é um desses círculos (4 pontos à mesma distância, alças tangentes de 0,5523·r)?
+  // Vale também girado ou movido. Devolve {cx, cy, r} ou null.
+  function asCircle(nodes) {
+    if (!nodes || nodes.length !== 4) return null;
+    const cx = nodes.reduce((a, n) => a + n.x, 0) / 4, cy = nodes.reduce((a, n) => a + n.y, 0) / 4;
+    const r = Math.hypot(nodes[0].x - cx, nodes[0].y - cy);
+    if (r < 0.01) return null;
+    const k = KAPPA * r, tol = 0.002 * r + 0.002;
+    for (const n of nodes) {
+      const a = Math.atan2(n.y - cy, n.x - cx), s = Math.sin(a), c = Math.cos(a);
+      if (Math.abs(Math.hypot(n.x - cx, n.y - cy) - r) > tol) return null;
+      const ccw = Math.hypot(n.ox + k * s, n.oy - k * c) <= tol && Math.hypot(n.ix - k * s, n.iy + k * c) <= tol;
+      const cw = Math.hypot(n.ix + k * s, n.iy - k * c) <= tol && Math.hypot(n.ox - k * s, n.oy + k * c) <= tol;
+      if (!ccw && !cw) return null;
+    }
+    return { cx, cy, r };
+  }
+  Editor.circleNodes = circleNodes;
+  Editor.asCircle = asCircle;
   Editor.fitCircle = fitCircle;
   root.WS.Editor = Editor;
 })(window);

@@ -11,6 +11,7 @@
     cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
     select: '<path d="M5 3.5l13 6.2-5.6 1.9-1.9 5.6z"/><path d="M12.4 11.6l5.6 5.6"/>',
     pen: '<path d="M12 3l6 8-4 8h-4l-4-8z"/><path d="M12 3v7"/><circle cx="12" cy="11.5" r="1.5"/><path d="M9.5 21h5"/>',
+    circle: '<circle cx="12" cy="12" r="8"/><path d="M12 10.5v3M10.5 12h3"/>',
     move: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
     image: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="9.5" r="1.6"/><path d="M21 15.5l-5-5L6 20"/>',
     trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>',

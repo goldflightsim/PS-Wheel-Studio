@@ -16,6 +16,9 @@
     boreD: 57.1, lugN: 5, pcd: 112, lugD: 15, lugChamfer: 2, lugAngle: 90,
     flangeH: 17.5, lipW: 8, wall: 4.5, wellDepth: 17, wellPos: 0.25, faceRecess: 5,
     barrelSegs: 120, sampleStep: 4, maxEdge: 30, curveTol: 4, circleSegs: 32, meshQuality: "high",
+    // desvio máximo (mm) entre a curva da caneta e os segmentos: arcos pequenos ficam com poucos pontos
+    curveErr: 0.05,
+    cornerR: 5, // mm: raio mínimo das pontas do contorno vermelho (chanfro avançado); 0 = desliga
     // parafusos e calota (vão juntos no export; slot Bolts e slot CenterCap)
     boltOn: true, boltHex: 17, boltHeadH: 10, boltDepth: 5,
     capOn: true, capLink: true, capD: 61.1, capDome: 3, lugCovered: false,
@@ -27,9 +30,9 @@
   };
   // presets de malha (o painel aplica os valores; "custom" deixa como está)
   const QUALITY = {
-    high: { sampleStep: 4, maxEdge: 30, barrelSegs: 120, curveTol: 4, circleSegs: 32 },
-    medium: { sampleStep: 8, maxEdge: 50, barrelSegs: 80, curveTol: 8, circleSegs: 20 },
-    game: { sampleStep: 18, maxEdge: 90, barrelSegs: 56, curveTol: 15, circleSegs: 12 },
+    high: { sampleStep: 4, maxEdge: 30, barrelSegs: 120, curveTol: 4, circleSegs: 32, curveErr: 0.05 },
+    medium: { sampleStep: 8, maxEdge: 50, barrelSegs: 80, curveTol: 8, circleSegs: 20, curveErr: 0.15 },
+    game: { sampleStep: 18, maxEdge: 90, barrelSegs: 56, curveTol: 15, circleSegs: 12, curveErr: 0.3 },
   };
   // 0 primária, 1 secundária, 2 lip, 3 parafusos, 4 calota central
   // Misc1 (5) é opcional: só vai para o export se alguma forma ou peça usar
@@ -84,6 +87,57 @@
   // Campo de altura dentro de um contorno: valores fixos nos pontos do contorno (.h), interpolação
   // harmônica no meio (um plano se os valores do contorno vierem de um plano: rampa reta fica reta).
   // Devolve h(q) com h.grad(q); gradiente interpolado entre vértices para a normal ficar lisa.
+  // Faixa do chanfro como um chanfro fresado: t = dO / (dO + dI), com dO = distância ao contorno onde o
+  // chanfro começa e dI = distância ao contorno do fundo. Inclinação limitada em todo lugar (o campo
+  // harmônico vai ao infinito na ponta de um canto vivo e a zero num canto para dentro: estrela e ponto
+  // achatado). Nos cantos para dentro fica uma meia-esquadria nítida, como na peça usinada.
+  function distField(O, I) {
+    const segs = (R) => R.map((a, i) => { const b = R[(i + 1) % R.length]; return [a[0], a[1], b[0] - a[0], b[1] - a[1], (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2]; });
+    const SO = segs(O), SI = segs(I), bO = bbox(O), bI = bbox(I);
+    // lado da faixa: dentro de O (sO) e fora de I (sI); normal (-dy, dx) aponta para a esquerda do trecho
+    const sO = G.signedArea(O) > 0 ? 1 : -1, sI = G.signedArea(I) > 0 ? -1 : 1;
+    const near = (S, q, side) => {
+      let bd = Infinity, bx = 0, by = 0;
+      for (const [ax, ay, dx, dy, l2] of S) {
+        let t = l2 > 0 ? ((q[0] - ax) * dx + (q[1] - ay) * dy) / l2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const x = ax + dx * t, y = ay + dy * t, d = (q[0] - x) ** 2 + (q[1] - y) ** 2;
+        if (d < bd) { bd = d; bx = x; by = y; }
+      }
+      const d = Math.sqrt(bd);
+      if (d > 1e-6) return [d, (q[0] - bx) / d, (q[1] - by) / d];
+      // em cima do contorno: a distância cresce na perpendicular dele, para o lado da faixa
+      // (num vértice, média dos dois trechos que encostam)
+      let nx = 0, ny = 0;
+      for (const [ax, ay, dx, dy, l2] of S) {
+        if (l2 <= 0) continue;
+        let t = ((q[0] - ax) * dx + (q[1] - ay) * dy) / l2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        if ((q[0] - ax - dx * t) ** 2 + (q[1] - ay - dy * t) ** 2 > 1e-10) continue;
+        const l = Math.sqrt(l2);
+        nx += (-dy / l) * side; ny += (dx / l) * side;
+      }
+      const l = Math.hypot(nx, ny) || 1;
+      return [d, nx / l, ny / l];
+    };
+    const inBB = (b, q) => q[0] >= b[0] && q[0] <= b[2] && q[1] >= b[1] && q[1] <= b[3];
+    let last = null, lastQ = [NaN, NaN];
+    const ev = (q) => {
+      if (q[0] === lastQ[0] && q[1] === lastQ[1]) return last;
+      lastQ = [q[0], q[1]];
+      if (inBB(bI, q) && G.pointInPoly(q, I) && near(SI, q, sI)[0] > 1e-6) return (last = [1, 0, 0]);
+      if ((!inBB(bO, q) || !G.pointInPoly(q, O)) && near(SO, q, sO)[0] > 1e-6) return (last = [0, 0, 0]);
+      const [a, ax, ay] = near(SO, q, sO), [b, bx, by] = near(SI, q, sI), sum = a + b;
+      if (sum < 1e-12) return (last = [0, 0, 0]);
+      // gradiente de a/(a+b): (b ∇a − a ∇b) / (a+b)²; ∇a aponta para longe do laranja (para dentro)
+      const k = 1 / (sum * sum);
+      return (last = [a / sum, (b * ax - a * bx) * k, (b * ay - a * by) * k]);
+    };
+    const f = mkH((q) => ev(q)[0], (q) => { const e = ev(q); return [e[1], e[2]]; });
+    f.dist = true;
+    return f;
+  }
+
   function heightField(loops, maxEdge) {
     if (typeof loops[0][0] === "number") loops = [loops]; // um contorno só
     const { pts, tris, nContour } = triangulateLoops(loops, maxEdge);
@@ -160,17 +214,18 @@
     const lugs = lugCenters(p);
     // forma avançada: contorno do buraco/cavidade (nodes) + contorno onde o chanfro começa (outerNodes).
     // O chanfro é a superfície entre os dois, então pode ser largo de um lado e estreito do outro.
-    const bandField = (O, I) => {
-      const F = heightField([O.map(q => Object.assign([q[0], q[1]], { h: 0 })), I.map(q => Object.assign([q[0], q[1]], { h: 1 }))],
-        Math.max(2, Math.min(5, p.maxEdge / 6)));
-      const b = bbox(I);
-      const inI = (q) => q[0] >= b[0] && q[0] <= b[2] && q[1] >= b[1] && q[1] <= b[3] && G.pointInPoly(q, I);
-      return mkH((q) => (inI(q) ? 1 : F(q)), (q) => (inI(q) ? [0, 0] : F.grad(q)));
-    };
+    // campo pela distância aos dois contornos (o harmônico tinha inclinação infinita nas pontas)
+    const bandField = (O, I) => distField(O, I);
     const advItems = (sh, nm) => {
-      const inner = G.ccw(G.samplePath(sh.nodes, p.sampleStep, p.curveTol));
-      const outer = G.ccw(G.samplePath(sh.outerNodes, p.sampleStep, p.curveTol));
+      let inner = G.ccw(G.samplePath(sh.nodes, p.sampleStep, p.curveTol, null, +p.curveErr || 0));
+      const outer = G.ccw(G.samplePath(sh.outerNodes, p.sampleStep, p.curveTol, null, +p.curveErr || 0));
       if (inner.length < 3 || outer.length < 3) return;
+      // raio mínimo nas pontas do contorno vermelho: a janela, a parede e a faixa do chanfro arredondam
+      // juntas (sem isso a faixa em volta de uma ponta viva vira um cone com brilho em linha)
+      if (+p.cornerR > 0) {
+        const rd = G.filletCorners(inner, +p.cornerR, Math.max(20, 2 * (+p.curveTol || 0)));
+        if (rd.length >= 3 && !G.selfIntersects(rd) && !G.polysCross(rd, outer) && G.pointInPoly(rd[0], outer)) inner = rd;
+      }
       if (G.selfIntersects(inner) || G.selfIntersects(outer)) { warnings.push({ id: sh.id, text: `"${nm}": um dos contornos cruza a si mesmo: ignorada.` }); return; }
       if (G.polysCross(inner, outer) || !G.pointInPoly(inner[0], outer)) {
         warnings.push({ id: sh.id, text: `"${nm}": o contorno do chanfro precisa envolver o contorno do buraco sem encostar: ignorada.` }); return;
@@ -199,7 +254,7 @@
       const isRamp = sh.type === "relief" && sh.nodes.some(hasH);
       const nh = (n) => (hasH(n) ? +n.h : H), nn = sh.nodes.length;
       let poly = G.ccw(G.samplePath(sh.nodes, p.sampleStep, p.curveTol,
-        isRamp ? (i, f) => nh(sh.nodes[i]) + (nh(sh.nodes[(i + 1) % nn]) - nh(sh.nodes[i])) * f : null));
+        isRamp ? (i, f) => nh(sh.nodes[i]) + (nh(sh.nodes[(i + 1) % nn]) - nh(sh.nodes[i])) * f : null, +p.curveErr || 0));
       if (poly.length < 3) continue;
       if (G.selfIntersects(poly)) { warnings.push({ id: sh.id, text: `Forma "${nm}" cruza a si mesma: ignorada.` }); continue; }
       const copies = [], angs = [];
@@ -335,7 +390,9 @@
     // formas que se cruzam não são suportadas: a segunda é ignorada
     const ok = [];
     for (const it of kept) {
-      const hit = ok.find(o => bbOverlap(o.bb, it.bb) && G.polysCross(o.poly, it.poly));
+      // furo avançado cruzando só o contorno do chanfro com um parafuso: resolvido em seatLugs (a faixa cresce)
+      const hit = ok.find(o => bbOverlap(o.bb, it.bb) && G.polysCross(o.poly, it.poly) &&
+        !(o.isLug && it.adv && it.type === "hole" && it.inner && !G.polysCross(o.poly, it.inner)));
       if (hit) {
         const same = hit.src === it.src && !it.src.join && it.type === "relief";
         const tip = same ? " Marque \"Unir com as cópias vizinhas\"." : hit.src.id === "lug" ? " Marque \"Contornar parafusos\"." : " Ou ponha uma das duas numa camada acima.";
@@ -353,11 +410,13 @@
       }
       it.parent = parent;
     }
+    for (const it of ok) if (it.type !== "relief") prepHole(it, p);
+    seatLugs(p, ok, lim, cs, bandField, warnings);
     // dentro de um relevo avançado, a forma filha fica toda no topo ou toda na faixa do chanfro
     // (na faixa ela acompanha a inclinação do chanfro); cruzar o contorno interno não é suportado
     for (const it of ok) {
       const par = it.parent;
-      if (!par || !par.adv) continue;
+      if (!par || !par.adv || it.bandOf) continue;
       if (G.polysCross(it.outline || it.poly, par.inner)) {
         warnings.push({ id: it.src.id, text: `"${it.src.name || it.src.id}" cruza o contorno interno de "${par.src.name || par.src.id}": precisa ficar toda no chanfro ou toda dentro dele. Ignorada.` });
         it.dropped = true;
@@ -407,7 +466,110 @@
       it.hSelf = it.type === "relief" ? level(it) : it.hParent;
       if (it.parent && it.parent.type !== "relief") it.parent = null;
     }
+    // parafuso na faixa do chanfro de um furo: a boca do furo de parafuso acompanha a rampa do chanfro
+    for (const l of ok) {
+      if (!l.bandOf) continue;
+      const b = l.bandOf, base = b.hParent, T = b.T, ch = b.ch;
+      l.hParent = l.hSelf = mkH((q) => hv(base, q) - ch * T(q), (q) => { const g = hg(base, q), t = T.grad(q); return [g[0] - ch * t[0], g[1] - ch * t[1]]; });
+    }
     return ok;
+  }
+
+  // contorno externo de um furo (com chanfro): cone no furo redondo, anel de chanfro nos outros
+  function prepHole(it, p) {
+    if (it.adv) { it.ch = Math.min(it.depth, Math.max(0, p.faceThick - 2)); it.outline = it.poly; return; }
+    it.ch = Math.min(it.chamfer, Math.max(0, p.faceThick - 2));
+    if (it.ch > 0) {
+      if (it.circle) {
+        const [cx, cy] = it.circle.c, k = (it.circle.r + it.ch) / it.circle.r;
+        it.off = { pts: it.poly.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]), group: it.poly.map((_, i) => i), used: it.ch };
+      } else it.off = G.chamferRing(it.poly, it.ch);
+      it.outline = it.off.pts;
+    }
+  }
+
+  // Parafuso dentro da área de chanfro de uma forma: em vez de limitar o chanfro da forma inteira
+  // (ou quebrar a malha), o chanfro abre só em volta do parafuso, com um assento de LUG_SEAT mm.
+  // - Rebaixo/relevo: o fundo (topo) ganha um assento plano em volta do furo; a parede do chanfro
+  //   contorna o assento (vira faixa de chanfro com largura variável, como na edição avançada).
+  // - Furo (janela): a faixa do chanfro cresce em volta do parafuso, que fica na rampa do chanfro.
+  const LUG_SEAT = 1.5;
+  function seatLugs(p, ok, lim, cs, bandField, warnings) {
+    const lugs = ok.filter(it => it.isLug);
+    if (!lugs.length) return;
+    const out = (it) => it.outline || it.poly;
+    const seatR = p.lugD / 2 + (lugs[0].ch || 0) + LUG_SEAT;
+    const seat = (l) => G.circle(l.center[0], l.center[1], seatR, Math.max(24, cs));
+    const single = (res) => { const rs = G.regions(res); return rs.length === 1 && !rs[0].holes.length ? G.ccw(rs[0].outer) : null; };
+    const near = (a, b) => bbOverlap(bbox(a), bbox(b));
+    const nm = (it) => it.src.name || it.src.id;
+    // furos em edição avançada: o parafuso na faixa (entre o contorno do chanfro e o do furo) fica na rampa;
+    // se ele passa do contorno do chanfro, a faixa cresce em volta dele
+    for (const h of ok) {
+      if (h.type !== "hole" || !h.adv || h.seated || h.dropped) continue;
+      const lk = lugs.filter(l => !l.bandOf && near(out(l), h.poly) && (G.polysCross(out(l), h.poly) || G.pointInPoly(l.center, h.poly)));
+      if (!lk.length) continue;
+      if (lk.some(l => G.polysCross(out(l), h.inner) || G.pointInPoly(l.center, h.inner))) {
+        warnings.push({ id: h.src.id, text: `"${nm(h)}" encosta no furo de parafuso: ignorada. Afaste a forma ou diminua o furo/chanfro do parafuso.` });
+        h.dropped = true; continue;
+      }
+      const grow = lk.filter(l => G.polysCross(seat(l), h.poly));
+      if (grow.length) {
+        const outer = single(G.boolean("union", [G.ccw(h.poly.slice())].concat(grow.map(seat))));
+        const clash = !outer || outer.some(q => Math.hypot(q[0], q[1]) > lim) || G.polysCross(outer, h.inner) ||
+          ok.some(o => o !== h && !lk.includes(o) && !o.dropped && near(out(o), outer) && G.polysCross(out(o), outer));
+        if (clash) {
+          warnings.push({ id: h.src.id, text: `O chanfro de "${nm(h)}" passa pelo furo de parafuso e não há espaço para abrir em volta dele: ignorada.` });
+          h.dropped = true; continue;
+        }
+        Object.assign(h, { poly: outer, outline: outer, bb: bbox(outer), area: Math.abs(G.signedArea(outer)) });
+        h.T = bandField(outer, h.inner);
+      }
+      h.seated = true;
+      for (const l of lk) l.bandOf = h;
+    }
+    // furos com chanfro
+    for (const h of ok) {
+      if (h.type !== "hole" || h.adv || h.isLug || h.src.id === "bore" || !(h.ch > 0)) continue;
+      const lk = lugs.filter(l => !l.bandOf && near(out(l), h.outline) && (G.polysCross(out(l), h.outline) || G.pointInPoly(l.center, h.outline)));
+      if (!lk.length) continue;
+      if (lk.some(l => G.polysCross(out(l), h.poly) || G.pointInPoly(l.center, h.poly))) {
+        warnings.push({ id: h.src.id, text: `"${nm(h)}" encosta no furo de parafuso: ignorada. Afaste a forma ou diminua o furo/chanfro do parafuso.` });
+        h.dropped = true; continue;
+      }
+      const outer = single(G.boolean("union", [G.ccw(h.outline.slice())].concat(lk.map(seat))));
+      const clash = !outer || outer.some(q => Math.hypot(q[0], q[1]) > lim) ||
+        ok.some(o => o !== h && !lk.includes(o) && !o.dropped && near(out(o), outer) && G.polysCross(out(o), outer));
+      if (clash) {
+        warnings.push({ id: h.src.id, text: `O chanfro de "${nm(h)}" passa pelo furo de parafuso e não há espaço para abrir em volta dele: ignorada.` });
+        h.dropped = true; continue;
+      }
+      Object.assign(h, { adv: true, seated: true, inner: h.poly, poly: outer, outline: outer, depth: h.ch, bb: bbox(outer), area: Math.abs(G.signedArea(outer)) });
+      h.T = bandField(outer, h.inner);
+      for (const l of lk) l.bandOf = h;
+    }
+    // rebaixos e relevos com chanfro simples (sem rampa)
+    for (const rel of ok) {
+      if (rel.type !== "relief" || rel.adv || rel.isVoid || rel.heightF || !(rel.chamfer > 0) || rel.dropped) continue;
+      const flat = rel.src && rel.src.flat;
+      if (!flat && Math.abs(rel.height) < 1e-6) continue;
+      const kids = ok.filter(k => k.parent === rel && !k.dropped);
+      const lk = kids.filter(k => k.isLug && !k.bandOf);
+      if (!lk.length) continue;
+      const full = G.chamferRing(rel.poly, -rel.chamfer).pts;
+      const bad = lk.filter(l => G.polysCross(out(l), full) || !G.pointInPoly(l.center, full));
+      if (!bad.length) continue;
+      const others = kids.filter(k => !lk.includes(k));
+      const kidOk = (ring) => others.every(k => !G.polysCross(ring, out(k)) && G.pointInPoly(out(k)[0], ring));
+      const inner0 = G.ccw(G.chamferRing(rel.poly, -rel.chamfer, others.length ? kidOk : null).pts);
+      const limit = G.ccw(G.chamferRing(rel.poly, -Math.min(0.6, rel.chamfer / 2)).pts);
+      const U = single(G.boolean("union", [inner0].concat(bad.map(seat))));
+      const inner = U && single(G.boolean("inter", [U], [limit]));
+      if (!inner || lk.some(l => G.polysCross(out(l), inner) || !G.pointInPoly(l.center, inner)) || others.some(k => G.polysCross(out(k), inner))) continue;
+      rel.adv = true; rel.seated = true; rel.inner = inner; rel.chamfer = 0;
+      rel.T = bandField(rel.poly, inner);
+      if (!flat) { const H = rel.height, T = rel.T; rel.heightF = mkH((q) => H * T(q), (q) => { const g = T.grad(q); return [H * g[0], H * g[1]]; }); }
+    }
   }
   function bbox(poly) {
     let a = Infinity, b = Infinity, c = -Infinity, e = -Infinity;
@@ -462,6 +624,16 @@
     }
     this._tag(from, 0, mat);
   };
+  // faixa entre um anel de n pontos (A) e um de n/2 (B), anéis concêntricos com o ponto 0 no mesmo ângulo:
+  // 3 triângulos a cada 2 lados de A
+  Mesh.prototype.stripHalf = function (A, B, mat) {
+    const a = A.full || A.ids, b = B.full || B.ids, m = b.length, from = this.tris.length;
+    for (let i = 0; i < m; i++) {
+      const a0 = a[2 * i], a1 = a[2 * i + 1], a2 = a[(2 * i + 2) % a.length], b0 = b[i], b1 = b[(i + 1) % m];
+      this.tris.push(a0, a1, b0, a1, b1, b0, a1, a2, b1);
+    }
+    this._tag(from, 0, mat);
+  };
   // smooth === false: superfície sem normal exata (ex.: chanfro avançado); as normais saem da média
   // das faces dentro do grupo e os anéis de borda, que outras áreas também usam, não são tocados
   // Laplace com pesos de cotangente (triangulação de Delaunay: pesos de aresta >= 0).
@@ -504,7 +676,7 @@
 
   // Triangula contornos (o 1º é o externo, os outros são buracos) e refina até maxEdge.
   // pts começa com os pontos dos contornos na ordem dada (nContour pontos), depois os pontos novos.
-  function triangulateLoops(loops, maxEdge) {
+  function triangulateLoops(loops, maxEdge, graded) {
     const pts = [], holeIdx = [], boundary = new Set();
     const key = (a, b) => (a < b ? a + "," + b : b + "," + a);
     loops.forEach((loop, li) => {
@@ -534,6 +706,7 @@
     tris = restoreCollinear(tris, starts, pts.length);
     const nContour = pts.length;
     tris = G.delaunayFlip(pts, tris, boundary);
+    if (graded) tris = G.gradedRefine(pts, tris, boundary, nContour, maxEdge);
     tris = G.refine(pts, tris, boundary, maxEdge, 6);
     tris = G.delaunayFlip(pts, tris, boundary);
     return { pts, tris, nContour };
@@ -542,7 +715,7 @@
   Mesh.prototype.fill = function (outer, holes, zfun, maxEdge, mat, smooth) {
     const ids = [];
     for (const ring of [outer].concat(holes)) ring.ids.forEach(i => ids.push(i));
-    const { pts, tris, nContour } = triangulateLoops([outer.pts].concat(holes.map(h => h.pts)), maxEdge);
+    const { pts, tris, nContour } = triangulateLoops([outer.pts].concat(holes.map(h => h.pts)), maxEdge, true);
     for (let i = nContour; i < pts.length; i++) {
       ids.push(this.pos.length / 3);
       this.pos.push(pts[i][0], pts[i][1], zfun(pts[i]));
@@ -550,6 +723,8 @@
     const from = this.tris.length;
     for (const t of tris) this.tris.push(ids[t]);
     this._tag(from, smooth === false ? 0 : 1, mat);
+    // superfície conhecida deste grupo (para medir a sombra contra a fórmula; não vai para o arquivo)
+    (this.zOf = this.zOf || new Map()).set(this._g, zfun);
     if (zfun.groupNormals) {
       // normal exata por vértice só para este grupo (gradiente da superfície); os anéis de borda
       // continuam com a normal das áreas vizinhas
@@ -566,8 +741,20 @@
       for (let i = 0; i < pts.length; i++) {
         const [zx, zy] = zfun.grad(pts[i]);
         const l = Math.hypot(zx, zy, 1), nn = [-zx / l, -zy / l, 1 / l];
-        // cantos dos contornos: a superfície abre em leque e não tem uma normal só; ali fica a média
-        if (vt[i].some(k => { const q = faceN(k); return Math.abs(q[0] * nn[0] + q[1] * nn[1] + q[2] * nn[2]) < cosMax; })) continue;
+        // cantos dos contornos: a superfície abre em leque e não tem uma normal só
+        if (vt[i].some(k => { const q = faceN(k); return Math.abs(q[0] * nn[0] + q[1] * nn[1] + q[2] * nn[2]) < cosMax; })) {
+          if (!zfun.exactAlways) continue; // campo antigo: ali fica a média dos triângulos
+          // campo por distância: cada triângulo leva a normal da fórmula num ponto logo dentro dele,
+          // perto deste vértice (a fatia do cone / o lado da meia-esquadria onde o triângulo está)
+          this.cnrm = this.cnrm || new Map();
+          for (const k of vt[i]) {
+            const a = pts[tris[k]], b = pts[tris[k + 1]], c = pts[tris[k + 2]], cx = (a[0] + b[0] + c[0]) / 3, cy = (a[1] + b[1] + c[1]) / 3;
+            const q = [pts[i][0] * 0.8 + cx * 0.2, pts[i][1] * 0.8 + cy * 0.2], [gx, gy] = zfun.grad(q), lq = Math.hypot(gx, gy, 1);
+            const corner = tris[k] === i ? 0 : tris[k + 1] === i ? 1 : 2;
+            this.cnrm.set(from + k + corner, [-gx / lq, -gy / lq, 1 / lq]);
+          }
+          continue;
+        }
         this.gnrm.set(this._g + ":" + ids[i], nn);
       }
       return;
@@ -713,20 +900,9 @@
       if (used < want - 0.01 && it.src && it.src.name !== "furo de parafuso" && it.src.id !== "bore")
         warnings.push({ id: it.src.id, soft: true, text: `Chanfro de "${it.src.name || it.src.id}" limitado a ${used.toFixed(1)} mm (a forma é estreita demais para ${want} mm).` });
     };
-    // furos: o contorno externo (com chanfro) é calculado antes, porque o topo do relevo pai não pode cruzá-lo
-    for (const it of items) {
-      if (it.type === "relief") continue;
-      if (it.adv) { it.ch = Math.min(it.depth, Math.max(0, p.faceThick - 2)); it.outline = it.poly; continue; }
-      it.ch = Math.min(it.chamfer, Math.max(0, p.faceThick - 2));
-      if (it.ch > 0) {
-        // furo redondo: o chanfro é um cone (mesmos pontos, raio maior), não lados planos com cantos em arco
-        if (it.circle) {
-          const [cx, cy] = it.circle.c, k = (it.circle.r + it.ch) / it.circle.r;
-          it.off = { pts: it.poly.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]), group: it.poly.map((_, i) => i), used: it.ch };
-        } else it.off = G.chamferRing(it.poly, it.ch);
-        it.outline = it.off.pts;
-      }
-    }
+    // furos: o contorno externo (com chanfro) já vem de collectItems (prepHole), porque o topo do
+    // relevo pai não pode cruzá-lo. bandOf = parafuso que fica na faixa de chanfro de um furo.
+    const kidsOf = (it, onBand) => items.filter(k => k.parent === it && !k.bandOf && (onBand == null || !!k.onBand === onBand));
     // chanfro avançado: z vai da borda externa (t = 0) até o contorno interno (t = 1) pela proporção das
     // distâncias aos dois contornos; malha mais fina que a da face para a superfície ficar lisa
     const chEdge = Math.max(3, p.maxEdge / 4);
@@ -738,6 +914,8 @@
     };
     const advChamfer = (outerRing, holes, zf, it) => {
       zf.groupNormals = true;
+      // campo por distância: inclinação limitada, a normal da fórmula vale em todos os vértices
+      if (it.T && it.T.dist) zf.exactAlways = true;
       m.fill(outerRing, holes, zf, chEdge, wallPaint(it), false);
     };
     const bands = [];
@@ -755,7 +933,7 @@
           const z0 = withGrad(front(h)), T = it.T, ch = it.ch;
           const zf = (q) => z0(q) - ch * T(q);
           zf.grad = (q) => { const a = z0.grad(q), b = T.grad(q); return [a[0] - ch * b[0], a[1] - ch * b[1]]; };
-          advChamfer(it.frontRing, [S], zf, it);
+          advChamfer(it.frontRing, [S].concat(items.filter(k => k.bandOf === it).map(k => k.frontRing)), zf, it);
           m.strip(S, it.backRing, innerPaint(it));
         }
         continue;
@@ -765,7 +943,7 @@
         if (!it.heightF && !(it.src && it.src.flat) && Math.abs(it.height) < 1e-6) { it.topRing = it.frontRing; continue; } // só divide a área
         if (it.chamfer > 0) {
           // o topo não pode cruzar as formas que estão dentro deste relevo
-          const kids = items.filter(k => k.parent === it);
+          const kids = kidsOf(it);
           const kidOk = (ring) => kids.every(k => !G.polysCross(ring, k.outline || k.poly) && G.pointInPoly((k.outline || k.poly)[0], ring));
           const off = G.chamferRing(it.poly, -it.chamfer, kids.length ? kidOk : null);
           limited(it, off.used);
@@ -787,14 +965,14 @@
       }
     }
     for (const it of bands) {
-      const onBand = items.filter(k => k.parent === it && k.onBand).map(k => k.frontRing);
+      const onBand = kidsOf(it, true).map(k => k.frontRing);
       advChamfer(it.frontRing, [it.topRing].concat(onBand), withGrad(front(it.hSelf)), it);
     }
-    const top = items.filter(it => !it.parent);
+    const top = items.filter(it => !it.parent && !it.bandOf);
     m.fill(E0, top.map(it => it.frontRing), front(0), p.maxEdge, p.paintFace);
     for (const it of items) {
       if (it.type !== "relief") continue;
-      const kids = items.filter(k => k.parent === it && !k.onBand);
+      const kids = kidsOf(it, false);
       m.fill(it.topRing, kids.map(k => k.frontRing), front(it.hSelf), p.maxEdge, topPaint(it));
     }
     m.fill(EB, items.filter(it => it.type === "hole").map(it => it.backRing), back, p.maxEdge, p.paintBack);
@@ -880,7 +1058,8 @@
       for (const it of items) {
         if (!it.isLug) continue;
         const [cx, cy] = it.center, rr = Math.hypot(cx, cy);
-        const zFace = dishZ(rr) + (hv(it.hParent, it.center) || 0);
+        // boca do furo inclinada (parafuso na rampa de um chanfro): mede pelo ponto mais baixo da borda
+        const zFace = Math.min(dishZ(rr) + (hv(it.hParent, it.center) || 0), ...it.poly.map(q => dishZ(Math.hypot(q[0], q[1])) + (hv(it.hParent, q) || 0)));
         const holeR = p.lugD / 2;
         const corner = Math.min(p.boltHex / 2 / Math.cos(Math.PI / 6), holeR - 0.4);
         if (corner < 2) continue;
@@ -903,13 +1082,18 @@
       const zb = dishZ(R) + (bore ? hv(bore.hParent, [R, 0]) || 0 : 0);
       const circ = (r) => () => r;
       // calota em destaque no centro: pelo menos 24 lados mesmo na malha de jogo; cúpula com mais anéis
-      const nc = Math.max(24, N, Math.round((2 * Math.PI * R) / Math.max(3, p.sampleStep * 2))); // calota grande ganha mais lados
+      let nc = Math.max(24, N, Math.round((2 * Math.PI * R) / Math.max(3, p.sampleStep * 2))); // calota grande ganha mais lados
+      nc += nc % 2; // par: o anel de dentro da cúpula usa metade dos lados
       if (p.capStyle === "lock") { buildCenterLock(m, p, R, zb, nc); orient(m); return m; }
       const rings = [mk(circ(R), 0, 0, zb - 1.5, nc), mk(circ(R), 0, 0, zb + 1.2, nc)];
-      for (const f of [0.95, 0.86, 0.74, 0.6, 0.44, 0.26]) rings.push(mk(circ(R * f), 0, 0, zb + 1.2 + p.capDome * (1 - f * f), nc));
+      // anéis da cúpula conforme a qualidade (a borda e o perfil não mudam; menos degraus no meio, que quase
+      // não curva); o último anel tem metade dos lados, então o centro não vira um leque denso
+      const fr = p.sampleStep >= 15 ? [0.9, 0.7, 0.45] : p.sampleStep >= 7 ? [0.93, 0.8, 0.62, 0.4] : [0.95, 0.86, 0.74, 0.6, 0.44, 0.26];
+      fr.forEach((f, k) => rings.push(mk(circ(R * f), 0, 0, zb + 1.2 + p.capDome * (1 - f * f), k === fr.length - 1 ? nc / 2 : nc)));
       const top = rings[rings.length - 1];
       m.oneGroup(() => {
-        for (let k = 0; k + 1 < rings.length; k++) m.strip(rings[k], rings[k + 1], 4);
+        for (let k = 0; k + 2 < rings.length; k++) m.strip(rings[k], rings[k + 1], 4);
+        m.stripHalf(rings[rings.length - 2], top, 4);
         m.fan(rings[0], [0, 0, zb - 1.5], 4);
         m.fan(top, [0, 0, zb + 1.2 + p.capDome], 4);
       });

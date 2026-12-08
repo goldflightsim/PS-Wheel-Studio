@@ -5,7 +5,9 @@ triangula a face inteira de uma vez e gera a tala. Não existe costura nem merge
 linhas pretas de junção.
 
 ## Abrir
-- Duplo clique em `index.html` (Chrome / Edge), sem servidor.
+- Duplo clique em **`Abrir Wheel Studio.bat`**: sobe o servidor local e abre a página no navegador
+  (feche a janela preta para parar). Precisa do Node.js.
+- Ou duplo clique em `index.html` (Chrome / Edge), sem servidor.
 - Ou online, pelo GitHub Pages (o mesmo app, rodando direto no navegador; o projeto fica salvo no navegador de quem usa).
 
 Sem instalação e sem bibliotecas de terceiros. O projeto fica salvo automaticamente no navegador;
@@ -21,6 +23,9 @@ use **Salvar** para gerar um arquivo `.wheel.json`.
    - *Face até a borda (sem aba)*: a borda da face já é o começo da tala (como nas rodas de face cheia).
    - *Com aba aparente*: aba J na frente, face recuada atrás dela.
 3. **Caneta (P)**: clique = canto, clique e arraste = curva, clique no 1º ponto (ou Enter) fecha.
+   **Círculo (O)**: clique no centro e arraste até o raio. Com o círculo selecionado, o painel mostra
+   **Ø do círculo** e **Centro X / Y** para acertar a medida exata (o círculo tem 4 pontos de curva e continua
+   editável como qualquer forma; se mexer num ponto à mão, deixa de ser círculo e os campos somem).
 4. No painel, a forma vira **Furo** (vazado) ou **Relevo / rebaixo** (altura + sobe, − rebaixa) com chanfro.
    Formas podem ficar dentro de relevos (relevo > rebaixo > furo).
    Chanfro grande: os lados andam paralelos e os cantos se fecham (como uma fresa de chanfro faria);
@@ -29,6 +34,11 @@ use **Salvar** para gerar um arquivo `.wheel.json`.
    - **Unir com as cópias vizinhas** (relevos): cópias que se encostam viram uma peça só, sem degrau
      entre elas; se fecharem a volta inteira, vira um anel.
    - **Contornar parafusos**: a forma desvia de cada furo de parafuso, com a folga escolhida.
+   - **Parafuso dentro do chanfro** (automático): se um parafuso cai na área de chanfro de uma forma,
+     o chanfro abre só em volta dele, e não na forma inteira. Num rebaixo ou relevo, o parafuso ganha
+     um assento plano no fundo/topo (1,5 mm em volta do chanfro do furo) e a parede do chanfro contorna
+     o assento. Numa janela (furo), a faixa do chanfro cresce em volta do parafuso, que fica na rampa
+     e desce junto com ela. Se a janela encostar no furo do parafuso, ela é ignorada com aviso.
    - **Edição avançada do chanfro** (furo, cavidade ou relevo): selecione a forma e clique no botão.
      O contorno vermelho é o fundo do furo / topo do relevo; o laranja é onde o chanfro começa.
      O chanfro vai do laranja ao vermelho, então pode ser largo de um lado e estreito do outro.
@@ -63,6 +73,7 @@ use **Salvar** para gerar um arquivo `.wheel.json`.
 
 ## Painel
 Cada seção do painel é um cartão: clique no título para recolher ou expandir. O app lembra quais ficaram recolhidas.
+As ferramentas (Selecionar, Caneta, Mover imagem) ficam na barra flutuante à esquerda do desenho. **PT / EN** no canto superior direito troca o idioma de toda a interface (fica lembrado; na primeira visita segue o idioma do navegador).
 
 ## Aba Elementos (seleção, grupos, clones)
 No topo do painel, **Elementos** lista todas as formas (grupos primeiro, com os membros embaixo).
@@ -78,7 +89,7 @@ No topo do painel, **Elementos** lista todas as formas (grupos primeiro, com os 
   [ e ] giram 1° (Shift 15°, Alt 0,1°). Pontos, alças e o contorno do chanfro avançado giram juntos.
 - Ctrl+A seleciona tudo; Del apaga a seleção.
 
-Atalhos: V selecionar · P caneta · I imagem · C calibrar foto · F enquadrar · Ctrl+Z / Ctrl+Y · Ctrl+D duplicar ·
+Atalhos: V selecionar · P caneta · O círculo · I imagem · C calibrar foto · F enquadrar · Ctrl+Z / Ctrl+Y · Ctrl+D duplicar ·
 Del apaga ponto/forma · duplo clique num ponto alterna canto/curva · Alt+arrasto separa a alça ·
 botão do meio ou Espaço+arrasto move a vista.
 
@@ -103,6 +114,16 @@ os parafusos (a furação fica guardada para quando desmarcar) e a calota cresce
 ## Malha para jogo
 Em **Malha > Qualidade**: Alta (render), Média ou Jogo (low poly). Retas ficam só com o passo máximo e
 curvas ganham pontos conforme o quanto viram, então a forma se mantém com bem menos triângulos.
+- **Desvio máximo das curvas** (mm): o quanto um segmento pode se afastar da curva desenhada. Curvas abertas
+  ficam com poucos pontos, curvas fechadas com mais; os pontos ficam espalhados (sem leque de triângulos
+  num ponto só) e a malha engrossa aos poucos a partir dos contornos.
+- **Raio mínimo das pontas (chanfro avançado)** (mm, padrão 5, 0 desliga): as pontas do contorno vermelho
+  mais fechadas que esse raio viram um arco (no máximo 20° por segmento; 30° no Jogo). A janela, a parede e a
+  faixa do chanfro arredondam juntas, então a ponta não vira um cone com brilho em linha. A ponta recua um
+  pouco (uns 3 a 4 mm com raio 5 numa ponta bem fina).
+- A faixa do chanfro avançado usa um campo pela distância aos dois contornos (sem inclinação infinita nas
+  pontas) e normais calculadas pela fórmula da superfície, então a luz corre lisa pela rampa.
+- A cúpula da calota tem menos anéis no Jogo e na Média, e o anel do meio usa metade dos lados (o centro não vira um leque denso).
 
 ## Concavidade
 Com **Concavidade pelo ET**, a profundidade do centro sai da tala e do ET: a face de apoio fica em

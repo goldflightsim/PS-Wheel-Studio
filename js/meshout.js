@@ -34,6 +34,13 @@
         // pertence àquela superfície (paredes e chanfros ficam com a normal calculada aqui)
         // só triângulos que pertencem à superfície (não as paredes de chanfro, mesmo quando são
         // quase planas) usam a normal exata; sem a marcação (malhas antigas) vale o teste de ângulo
+        // normal própria deste canto de triângulo (canto vivo da faixa de chanfro)
+        const cn = mesh.cnrm && mesh.cnrm.get(3 * t + k);
+        if (cn) {
+          const sg = fn[3 * t] * cn[0] + fn[3 * t + 1] * cn[1] + fn[3 * t + 2] * cn[2] < 0 ? -1 : 1;
+          nor[o] = cn[0] * sg; nor[o + 1] = cn[1] * sg; nor[o + 2] = cn[2] * sg;
+          continue;
+        }
         const grp = mesh.grp && mesh.grp.length ? mesh.grp : null;
         const gn = grp && mesh.gnrm && mesh.gnrm.get(grp[t] + ":" + v);
         if (gn) {
@@ -109,7 +116,8 @@
     for (let t = 0; t < nt; t++) {
       const k = hasMat ? mesh.mat[t] : 0;
       let s = out.get(k);
-      if (!s) out.set(k, (s = { pos: mesh.pos, nrm: mesh.nrm, gnrm: mesh.gnrm, tris: [], grp: [], surf: [], mat: [] }));
+      if (!s) out.set(k, (s = { pos: mesh.pos, nrm: mesh.nrm, gnrm: mesh.gnrm, cnrm: new Map(), tris: [], grp: [], surf: [], mat: [] }));
+      if (mesh.cnrm) for (let c = 0; c < 3; c++) { const n = mesh.cnrm.get(3 * t + c); if (n) s.cnrm.set(s.tris.length + c, n); }
       s.tris.push(mesh.tris[3 * t], mesh.tris[3 * t + 1], mesh.tris[3 * t + 2]);
       if (mesh.grp && mesh.grp.length) { s.grp.push(mesh.grp[t]); s.surf.push(mesh.surf[t]); }
       s.mat.push(k);

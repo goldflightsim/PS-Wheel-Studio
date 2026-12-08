@@ -245,5 +245,45 @@ for (const q of ["medium", "game"]) {
   if (Wheel.build({ lugCovered: true }, []).warnings.length) { fails++; console.log("FAIL ligada + cobertos não deveria avisar"); }
   console.log("ok  calota ligada ao furo central");
 }
+// parafuso dentro da área de chanfro (parafuso padrão em (0, 56), Ø 15, chanfro 2)
+{
+  const nd = (arr) => arr.map(([x, y]) => ({ x, y, ix: 0, iy: 0, ox: 0, oy: 0 }));
+  const { dishZ } = Wheel._fns({});
+  const lugTop = (res) => { const m = res.misc; let z = -Infinity; for (let t = 0; t < m.tris.length; t++) if (m.mat[(t / 3) | 0] === 3) { const i = m.tris[t]; if (Math.hypot(m.pos[3 * i], m.pos[3 * i + 1] - 56) < 9) z = Math.max(z, m.pos[3 * i + 2]); } return z; };
+  const strict = (r) => { if (r.warnings.some(w => !w.soft)) { fails++; console.log("FAIL avisos", r.warnings); } };
+  for (const [h, flat] of [[-6, false], [-6, true], [4, false]]) {
+    const pk = { id: "p", name: "bolsão", type: "relief", height: h, chamfer: 5, flat, nodes: nd([[-25, 45], [25, 45], [25, 105], [-25, 105]]) };
+    const r = check(`parafuso no chanfro de relevo ${h}${flat ? " plano" : ""}`, {}, [pk]);
+    strict(r);
+    if (r.warnings.some(w => /limitado/.test(w.text))) { fails++; console.log("FAIL: o chanfro não deveria ser limitado"); }
+    // o parafuso fica no fundo/topo (assento), não no nível da face
+    const want = flat ? null : dishZ(56) + h - Wheel.DEFAULTS.boltDepth;
+    if (want != null && Math.abs(lugTop(r) - want) > 0.3) { fails++; console.log("FAIL altura do parafuso no assento", lugTop(r).toFixed(2), want.toFixed(2)); }
+  }
+  const win = { id: "w", name: "janela", type: "hole", chamfer: 8, nodes: nd([[-15, 70], [15, 70], [15, 110], [-15, 110]]) };
+  const r = check("parafuso na rampa do chanfro de um furo", {}, [win]);
+  strict(r);
+  if (!(lugTop(r) < dishZ(56) - Wheel.DEFAULTS.boltDepth - 0.3)) { fails++; console.log("FAIL: parafuso deveria descer com a rampa", lugTop(r)); }
+  check("parafuso na rampa, qualidade game", Wheel.QUALITY.game, [win]);
+  check("parafuso no fundo de rebaixo com janela", {}, [{ id: "p", name: "bolsão", type: "relief", height: -5, chamfer: 4, nodes: nd([[-30, 42], [30, 42], [30, 150], [-30, 150]]) }, Object.assign({}, win, { chamfer: 3, nodes: nd([[-15, 80], [15, 80], [15, 140], [-15, 140]]) })]);
+  // edição avançada: parafuso inteiro dentro da faixa do chanfro, e parafuso passando do contorno do chanfro
+  for (const [label, outerY] of [["dentro da faixa", 40], ["passando do contorno", 58]]) {
+    const adv = { id: "a", name: "janela avançada", type: "hole", adv: true, chamferDepth: 8, nodes: nd([[-14, 75], [14, 75], [24, 180], [-24, 180]]), outerNodes: nd([[-20, outerY], [20, outerY], [42, 195], [-42, 195]]) };
+    const ra = check(`parafuso na faixa de furo avançado (${label})`, {}, [adv]);
+    strict(ra);
+    if (!(lugTop(ra) < dishZ(56) - Wheel.DEFAULTS.boltDepth - 0.3)) { fails++; console.log("FAIL: parafuso deveria descer com a faixa", lugTop(ra)); }
+  }
+  const close = check("furo encostando no parafuso (recusado)", {}, [Object.assign({}, win, { nodes: nd([[-15, 64], [15, 64], [15, 110], [-15, 110]]) })]);
+  if (!close.warnings.some(w => !w.soft)) { fails++; console.log("FAIL: deveria recusar o furo"); }
+}
+// raio mínimo nas pontas: quadrado 10 mm com raio 3 perde 4·(9 − 9π/4) ≈ 7,7 mm² (menos a corda dos arcos)
+{
+  const G = globalThis.WS.G;
+  const sq = G.filletCorners([[0, 0], [10, 0], [10, 10], [0, 10]], 3, 20), ar = G.signedArea(sq);
+  const tri = G.filletCorners([[0, 0], [100, 0], [0, 50]], 5, 20);
+  const ok = sq.length === 24 && ar > 91 && ar < 92.3 && !G.selfIntersects(sq) && !G.selfIntersects(tri) && tri.length > 3;
+  console.log(`${ok ? "ok  " : "FALHA"} raio mínimo das pontas: quadrado ${sq.length} pts área ${ar.toFixed(2)}, triângulo ${tri.length} pts`);
+  if (!ok) fails++;
+}
 console.log(fails ? `FALHAS: ${fails}` : "TUDO OK");
 process.exit(fails ? 1 : 0);

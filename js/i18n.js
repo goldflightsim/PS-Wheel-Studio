@@ -13,7 +13,8 @@
     "Abrir projeto .wheel.json": "Open project .wheel.json", "Salvar projeto .wheel.json": "Save project .wheel.json",
     "Exportar OBJ (metros) para o Blender": "Export OBJ (metres) for Blender", "Exportar FBX": "Export FBX",
     "Exportar FBX (cm, Y para cima) para o Automation / Unreal": "Export FBX (cm, Y up) for Automation / Unreal",
-    "Selecionar": "Select", "Caneta": "Pen", "Mover imagem": "Move image", "Ferramentas": "Tools", "Idioma": "Language",
+    "Selecionar": "Select", "Caneta": "Pen", "Círculo": "Circle", "Ø do círculo": "Circle Ø",
+    "Círculo (O): clique no centro e arraste até o raio · depois ajuste o Ø e o centro no painel": "Circle (O): click the centre and drag to the radius · then set Ø and centre in the panel", "Mover imagem": "Move image", "Ferramentas": "Tools", "Idioma": "Language",
     "Foto de referência": "Reference photo", "Carregar foto de frente da roda": "Load a front photo of the wheel",
     "Remover a foto": "Remove the photo", "Desfazer": "Undo", "Refazer": "Redo", "Desfazer (Ctrl+Z)": "Undo (Ctrl+Z)", "Refazer (Ctrl+Y)": "Redo (Ctrl+Y)",
     "Desenho (vista frontal)": "Drawing (front view)", "Enquadrar": "Fit", "Enquadrar (F)": "Fit (F)",
@@ -49,7 +50,8 @@
       "Pockets go in Secondary and raised shapes use the face paint, unless the shape picks another. Barrel flanges go in Lip; bolts in Bolts and the cap in CenterCap. In the FBX each slot becomes a material: Primary, Secondary, Lip, Bolts, CenterCap.",
     "Primária": "Primary", "Secundária": "Secondary", "Misc1 (extra)": "Misc1 (extra)", "Automática": "Automatic",
     "Malha": "Mesh", "Qualidade": "Quality", "Alta (render)": "High (render)", "Média": "Medium", "Jogo (low poly)": "Game (low poly)",
-    "Personalizada": "Custom", "Passo máximo do contorno": "Max outline step", "Ângulo por segmento de curva": "Angle per curve segment",
+    "Personalizada": "Custom", "Passo máximo do contorno": "Max outline step", "Desvio máximo das curvas": "Max curve deviation",
+    "Raio mínimo das pontas (chanfro avançado)": "Min tip radius (advanced chamfer)", "Ângulo por segmento de curva": "Angle per curve segment",
     "Segmentos dos furos redondos": "Round hole segments", "Aresta máxima (face)": "Max edge (face)", "Segmentos da tala": "Barrel segments",
     // foto de referência
     "Opacidade": "Opacity", "Calibrar por": "Calibrate by", "Borda externa da roda": "Outer edge of the wheel", "Assento do pneu (aro)": "Tyre seat (rim)",
@@ -140,6 +142,8 @@
     [/^Forma "(.*)" cruza a si mesma: ignorada\.$/s, (m, a) => `Shape "${q(a)}" crosses itself: ignored.`],
     [/^"(.*)" passava da borda da face: foi cortada na borda\.$/s, (m, a) => `"${q(a)}" went past the face edge: it was cut at the edge.`],
     [/^"(.*)" encostava no furo central: foi recortada em volta dele\.$/s, (m, a) => `"${q(a)}" touched the center bore: it was cut around it.`],
+    [/^"(.*)" encosta no furo de parafuso: ignorada\. Afaste a forma ou diminua o furo\/chanfro do parafuso\.$/s, (m, a) => `"${q(a)}" touches a lug hole: ignored. Move the shape away or reduce the lug hole/chamfer.`],
+    [/^O chanfro de "(.*)" passa pelo furo de parafuso e não há espaço para abrir em volta dele: ignorada\.$/s, (m, a) => `The chamfer of "${q(a)}" runs over a lug hole and there is no room to open around it: ignored.`],
     [/^"(.*)": esse furo separaria o centro da roda do resto: ignorado\.$/s, (m, a) => `"${q(a)}": this hole would separate the wheel center from the rest: ignored.`],
     [/^"(.*)" passa da borda da face: ignorada\.$/s, (m, a) => `"${q(a)}" goes past the face edge: ignored.`],
     [/^"(.*)" cruza "(.*)": ignorada\.(.*)$/s, (m, a, b, tip) => `"${q(a)}" crosses "${q(b)}": ignored.` +

@@ -22,7 +22,10 @@
   // conforme a curvatura (malha mais leve para jogo sem perder a forma).
   // valFn(i, f): valor opcional em cada amostra (i = trecho, f = fração do comprimento do trecho);
   // vai na propriedade .h de cada ponto (usado nas rampas: altura por ponto)
-  G.samplePath = function (nodes, step, tolDeg, valFn) {
+  // chordErr (mm, opcional): desvio máximo entre a curva e a reta que a substitui. Um arco pequeno fica
+  // bem descrito com poucos pontos; sem isso, um canto arredondado de 3 mm ganhava tantos pontos quanto
+  // uma curva de 300 mm (só pelo ângulo) e virava um leque de triângulos finos na malha.
+  G.samplePath = function (nodes, step, tolDeg, valFn, chordErr) {
     const tol = ((tolDeg || 4) * Math.PI) / 180;
     const pts = [];
     const n = nodes.length;
@@ -48,7 +51,13 @@
           pd = dd;
         }
       }
-      const segs = Math.max(1, Math.round(len / step), Math.ceil(turn / tol));
+      let byTurn = Math.ceil(turn / tol);
+      if (chordErr > 0 && turn > 1e-6) {
+        // raio médio do trecho; ângulo máximo por segmento com desvio de corda <= chordErr
+        const rad = len / turn, maxA = chordErr >= rad ? Math.PI : 2 * Math.acos(1 - chordErr / rad);
+        byTurn = Math.min(byTurn, Math.max(1, Math.ceil(turn / maxA)));
+      }
+      const segs = Math.max(1, Math.round(len / step), byTurn);
       let j = 0;
       for (let k = 0; k < segs; k++) {
         const target = (len * k) / segs;
@@ -111,6 +120,107 @@
       pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
     }
     return pts;
+  };
+  // Raio mínimo: troca os cantos convexos (virada à esquerda num polígono CCW) mais fechados que rho
+  // (ou que viram mais de maxSegDeg num ponto só)
+  // por um arco tangente de raio rho, com no máximo maxSegDeg graus por segmento. Cantos côncavos e
+  // trechos já mais abertos que rho ficam como estão. Se não houver espaço, o raio do canto diminui.
+  G.filletCorners = function (pts0, rho, maxSegDeg) {
+    const n0 = pts0.length;
+    if (!(rho > 0) || n0 < 3) return pts0.slice();
+    const segA = ((maxSegDeg || 20) * Math.PI) / 180;
+    const turnAt = (P, i) => {
+      const n = P.length, a = P[(i - 1 + n) % n], b = P[i], c = P[(i + 1) % n];
+      const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1];
+      return Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+    };
+    // 0 = livre, 1 = trecho de curva mais fechado que rho, 2 = canto vivo (vira mais de maxSegDeg num ponto)
+    const kindAt = (P, i) => {
+      const n = P.length, th = turnAt(P, i);
+      if (th < 1e-3) return 0;
+      if (th > segA * 1.001) return 2;
+      const s = 0.5 * (dist(P[(i - 1 + n) % n], P[i]) + dist(P[i], P[(i + 1) % n]));
+      return s / th < rho * 0.999 ? 1 : 0;
+    };
+    // começa num vértice livre ou num canto vivo (as sequências não dão a volta no índice 0)
+    let st = -1;
+    for (let i = 0; i < n0; i++) if (kindAt(pts0, i) !== 1) { st = i; break; }
+    if (st < 0) return pts0.slice(); // o polígono inteiro é mais fechado que o raio (furo pequeno)
+    const P = pts0.slice(st).concat(pts0.slice(0, st)), n = P.length;
+    const kind = P.map((_, i) => kindAt(P, i)), tight = kind.map((k) => k > 0);
+    // dois pontos apertados seguidos viram um arco só quando os arcos de cada um não caberiam na aresta
+    // entre eles (ex.: ponta feita de dois cantos de 60° a 2 mm um do outro)
+    const tanH = (i) => Math.tan(Math.min(turnAt(P, i), 2.9) / 2);
+    const link = (i) => tight[i] && tight[i + 1] && (kind[i] === 1 && kind[i + 1] === 1 || dist(P[i], P[i + 1]) < rho * (tanH(i) + tanH(i + 1)));
+    // arco tangente às retas (a -> b) e (c -> d) que viram phi no total; devolve null se não couber
+    // f1 / f2: quanto das arestas a-b e c-d o arco pode usar (metade se a ponta de lá também é arredondada)
+    const arc = (a, b, c, d, phi, f1, f2) => {
+      const u1x = b[0] - a[0], u1y = b[1] - a[1], l1 = Math.hypot(u1x, u1y);
+      const u2x = d[0] - c[0], u2y = d[1] - c[1], l2 = Math.hypot(u2x, u2y);
+      if (l1 < 1e-9 || l2 < 1e-9) return null;
+      const e1x = u1x / l1, e1y = u1y / l1, e2x = u2x / l2, e2y = u2y / l2;
+      const den = e1x * e2y - e1y * e2x;
+      if (Math.abs(den) < 1e-9) return null;
+      // X = b + e1*s = c + e2*w
+      const s = ((c[0] - b[0]) * e2y - (c[1] - b[1]) * e2x) / den;
+      const w = ((c[0] - b[0]) * e1y - (c[1] - b[1]) * e1x) / den;
+      const X = [b[0] + e1x * s, b[1] + e1y * s];
+      const tanH = Math.tan(phi / 2);
+      // o arco cobre pelo menos o lado mais curto do trecho trocado (de b ou de c até X)
+      let t = Math.max(rho * tanH, Math.min(s, -w));
+      const lim = Math.min(s + (f1 || 0.9) * l1, -w + (f2 || 0.9) * l2);
+      if (t > lim) { if (lim < Math.min(s, -w) + 1e-6) return null; t = lim; }
+      const r = t / tanH;
+      const T1 = [X[0] - e1x * t, X[1] - e1y * t];
+      const C = [T1[0] - e1y * r, T1[1] + e1x * r];
+      const a0 = Math.atan2(T1[1] - C[1], T1[0] - C[0]);
+      const k = Math.max(1, Math.ceil(phi / segA)), out = [];
+      for (let q = 0; q <= k; q++) { const an = a0 + (phi * q) / k; out.push([C[0] + r * Math.cos(an), C[1] + r * Math.sin(an)]); }
+      return out;
+    };
+    const out = [];
+    const doRun = (i, j) => { // vértices i..j apertados
+      const f1 = tight[(i - 1 + n) % n] ? 0.45 : 0.9, f2 = tight[(j + 1) % n] ? 0.45 : 0.9;
+      let phi = 0;
+      for (let q = i; q <= j; q++) phi += turnAt(P, q);
+      if (phi < (10 * Math.PI) / 180) { for (let q = i; q <= j; q++) out.push(P[q]); return; }
+      if (phi > (150 * Math.PI) / 180 && j > i) { // ponta em U: dois arcos, um em cada metade
+        const m = (i + j) >> 1, M = [(P[m][0] + P[m + 1][0]) / 2, (P[m][1] + P[m + 1][1]) / 2];
+        const A = arc(P[(i - 1 + n) % n], P[i], P[m], M, (() => { let f = 0; for (let q = i; q <= m; q++) f += turnAt(P, q); return f; })(), f1, 0.9);
+        const B = arc(M, P[m + 1], P[j], P[(j + 1) % n], (() => { let f = 0; for (let q = m + 1; q <= j; q++) f += turnAt(P, q); return f; })(), 0.9, f2);
+        if (A && B) { out.push(...A, ...B); return; }
+      }
+      const R = phi < Math.PI * 0.97 ? arc(P[(i - 1 + n) % n], P[i], P[j], P[(j + 1) % n], phi, f1, f2) : null;
+      if (R) out.push(...R); else for (let q = i; q <= j; q++) out.push(P[q]);
+    };
+    for (let i = 0; i < n; ) {
+      if (!tight[i]) { out.push(P[i]); i++; continue; }
+      let j = i;
+      while (j + 1 < n && link(j)) j++;
+      // o arco de raio rho precisa de espaço: o trecho cresce para os lados (pontos quase retos ou
+      // convexos) enquanto a aresta vizinha for curta demais para ele
+      for (let guard = 0; guard < 24; guard++) {
+        let phi = 0;
+        for (let q = i; q <= j; q++) phi += turnAt(P, q);
+        if (phi > 2.6) break; // ponta em U: resolvida em duas metades
+        const a = P[(i - 1 + n) % n], b = P[i], c = P[j], d = P[(j + 1) % n];
+        const l1 = dist(a, b), l2 = dist(c, d);
+        const e1x = (b[0] - a[0]) / l1, e1y = (b[1] - a[1]) / l1, e2x = (d[0] - c[0]) / l2, e2y = (d[1] - c[1]) / l2;
+        const den = e1x * e2y - e1y * e2x;
+        if (Math.abs(den) < 1e-9) break;
+        const s = ((c[0] - b[0]) * e2y - (c[1] - b[1]) * e2x) / den, w = ((c[0] - b[0]) * e1y - (c[1] - b[1]) * e1x) / den;
+        const need = rho * Math.tan(phi / 2);
+        let grew = false;
+        const tb = i - 1 > 0 ? turnAt(P, i - 1) : -1;
+        if (need > s + 0.9 * l1 && tb > -0.05 && out.length && out[out.length - 1] === a) { out.pop(); i--; grew = true; }
+        const tf = j + 1 < n - 1 ? turnAt(P, j + 1) : -1;
+        if (need > -w + 0.9 * l2 && tf > -0.05) { j++; grew = true; }
+        if (!grew) break;
+      }
+      doRun(i, j);
+      i = j + 1;
+    }
+    return G.cleanPoly ? G.cleanPoly(out, 1e-4) : out;
   };
   // Offset por vértice (mesmo número de pontos: as paredes ligam anel a anel).
   // d > 0 empurra para fora de um polígono CCW; d < 0 para dentro.
@@ -714,6 +824,99 @@
   // ---------------------------------------------------------------- refino da triangulação
   // Divide arestas internas longas (as de contorno nunca, para não criar T com as paredes).
   // pts: array [x,y] (cresce), tris: índices; boundary: Set "a,b" das arestas de contorno.
+  // Refinamento graduado ("espalhar os leques"): o tamanho desejado num ponto q é
+  // min(espaçamento do contorno no vértice i + g · distância(q, i)), até maxLen. Todo triângulo cujo círculo
+  // é maior que esse tamanho no centro ganha um ponto no circuncentro (Chew/Ruppert); depois as arestas
+  // são viradas para Delaunay. Um ponto onde muitos triângulos finos chegavam passa a ligar em poucos
+  // pontos novos, que se abrem para longe do trecho denso. Contorno (boundary) nunca é dividido.
+  G.gradedRefine = function (pts, tris, boundary, nContour, maxLen, g, maxRounds) {
+    g = g || 0.45;
+    const key = (a, b) => (a < b ? a + "," + b : b + "," + a);
+    // espaçamento do contorno em cada vértice (média das duas arestas de contorno que encostam)
+    const hsum = new Float64Array(nContour), hcnt = new Float64Array(nContour);
+    for (const k of boundary) {
+      const [a, b] = k.split(",").map(Number);
+      if (a >= nContour || b >= nContour) continue;
+      const d = dist(pts[a], pts[b]);
+      hsum[a] += d; hcnt[a]++; hsum[b] += d; hcnt[b]++;
+    }
+    const src = [];
+    for (let i = 0; i < nContour; i++) if (hcnt[i]) { const h = hsum[i] / hcnt[i]; if (h < maxLen) src.push([pts[i][0], pts[i][1], h]); }
+    if (!src.length) return tris;
+    // grade das fontes: o tamanho só depende das fontes perto (as longe já dão valor maior)
+    const cs = Math.max(2, maxLen / 2), grid = new Map(), gk = (x, y) => Math.floor(x / cs) + "," + Math.floor(y / cs);
+    for (const s of src) { const k = gk(s[0], s[1]); let L = grid.get(k); if (!L) grid.set(k, (L = [])); L.push(s); }
+    const reach = Math.ceil(maxLen / g / cs);
+    const size = (q) => {
+      let best = maxLen;
+      const ix = Math.floor(q[0] / cs), iy = Math.floor(q[1] / cs);
+      for (let dx = -reach; dx <= reach; dx++) for (let dy = -reach; dy <= reach; dy++) {
+        const L = grid.get((ix + dx) + "," + (iy + dy));
+        if (L) for (const s of L) { const v = s[2] + g * Math.hypot(q[0] - s[0], q[1] - s[1]); if (v < best) best = v; }
+      }
+      return best;
+    };
+    for (let round = 0; round < (maxRounds || 8); round++) {
+      const nt = tris.length / 3;
+      // grade dos triângulos (para achar onde cai cada circuncentro) e dos vértices (distância mínima)
+      const tg = new Map(), vg = new Map(), tcs = cs;
+      const add = (M, x0, y0, x1, y1, v) => { for (let i = Math.floor(x0 / tcs); i <= Math.floor(x1 / tcs); i++) for (let j = Math.floor(y0 / tcs); j <= Math.floor(y1 / tcs); j++) { const k = i + "," + j; let L = M.get(k); if (!L) M.set(k, (L = [])); L.push(v); } };
+      for (let t = 0; t < nt; t++) {
+        const a = pts[tris[3 * t]], b = pts[tris[3 * t + 1]], c = pts[tris[3 * t + 2]];
+        add(tg, Math.min(a[0], b[0], c[0]), Math.min(a[1], b[1], c[1]), Math.max(a[0], b[0], c[0]), Math.max(a[1], b[1], c[1]), t);
+      }
+      for (let i = 0; i < pts.length; i++) add(vg, pts[i][0], pts[i][1], pts[i][0], pts[i][1], i);
+      const inside = (t, q) => {
+        const a = pts[tris[3 * t]], b = pts[tris[3 * t + 1]], c = pts[tris[3 * t + 2]];
+        const d1 = (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
+        const d2 = (c[0] - b[0]) * (q[1] - b[1]) - (c[1] - b[1]) * (q[0] - b[0]);
+        const d3 = (a[0] - c[0]) * (q[1] - c[1]) - (a[1] - c[1]) * (q[0] - c[0]);
+        return (d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0);
+      };
+      const near = (q, r) => {
+        for (let i = Math.floor((q[0] - r) / tcs); i <= Math.floor((q[0] + r) / tcs); i++) for (let j = Math.floor((q[1] - r) / tcs); j <= Math.floor((q[1] + r) / tcs); j++) {
+          for (const v of vg.get(i + "," + j) || []) if (dist(pts[v], q) < r) return true;
+        }
+        return false;
+      };
+      const segDist = (q, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy; let t = l2 ? ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(q[0] - a[0] - dx * t, q[1] - a[1] - dy * t); };
+      const split = new Map(); // triângulo -> ponto novo
+      for (let t = 0; t < nt; t++) {
+        const A = pts[tris[3 * t]], B = pts[tris[3 * t + 1]], C = pts[tris[3 * t + 2]];
+        const d = 2 * (A[0] * (B[1] - C[1]) + B[0] * (C[1] - A[1]) + C[0] * (A[1] - B[1]));
+        if (Math.abs(d) < 1e-12) continue;
+        const a2 = A[0] * A[0] + A[1] * A[1], b2 = B[0] * B[0] + B[1] * B[1], c2 = C[0] * C[0] + C[1] * C[1];
+        const cc = [(a2 * (B[1] - C[1]) + b2 * (C[1] - A[1]) + c2 * (A[1] - B[1])) / d, (a2 * (C[0] - B[0]) + b2 * (A[0] - C[0]) + c2 * (B[0] - A[0])) / d];
+        const R = dist(cc, A), sz = size(cc);
+        if (R <= sz) continue;
+        // triângulo que contém o circuncentro (fora do domínio: não insere)
+        let host = -1;
+        for (const u of tg.get(Math.floor(cc[0] / tcs) + "," + Math.floor(cc[1] / tcs)) || []) if (!split.has(u) && inside(u, cc)) { host = u; break; }
+        if (host < 0) continue;
+        if (near(cc, 0.5 * sz)) continue;
+        // não encostar no contorno (as bordas são compartilhadas com outras áreas e não se dividem)
+        let enc = false;
+        for (let e = 0; e < 3 && !enc; e++) {
+          const u = tris[3 * host + e], v = tris[3 * host + (e + 1) % 3];
+          if (boundary.has(key(u, v)) && segDist(cc, pts[u], pts[v]) < 0.4 * sz) enc = true;
+        }
+        if (enc) continue;
+        split.set(host, pts.length);
+        pts.push(cc);
+        add(vg, cc[0], cc[1], cc[0], cc[1], pts.length - 1);
+      }
+      if (!split.size) break;
+      const out = [];
+      for (let t = 0; t < nt; t++) {
+        const a = tris[3 * t], b = tris[3 * t + 1], c = tris[3 * t + 2], p = split.get(t);
+        if (p === undefined) out.push(a, b, c);
+        else out.push(a, b, p, b, c, p, c, a, p);
+      }
+      tris = G.delaunayFlip(pts, out, boundary);
+    }
+    return tris;
+  };
+
   G.refine = function (pts, tris, boundary, maxLen, maxLevels) {
     const key = (a, b) => (a < b ? a + "," + b : b + "," + a);
     for (let level = 0; level < maxLevels; level++) {

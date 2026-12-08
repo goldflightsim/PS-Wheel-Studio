@@ -85,6 +85,8 @@
       { k: "meshQuality", l: "Qualidade", t: "select", opts: [["high", "Alta (render)"], ["medium", "Média"], ["game", "Jogo (low poly)"], ["custom", "Personalizada"]] },
       { k: "sampleStep", l: "Passo máximo do contorno", u: "mm", t: "num", step: 0.5, min: 1, max: 40, mesh: true },
       { k: "curveTol", l: "Ângulo por segmento de curva", u: "°", t: "num", step: 1, min: 1, max: 45, mesh: true },
+      { k: "curveErr", l: "Desvio máximo das curvas", u: "mm", t: "num", step: 0.05, min: 0, max: 3, mesh: true },
+      { k: "cornerR", l: "Raio mínimo das pontas (chanfro avançado)", u: "mm", t: "num", step: 0.5, min: 0, max: 20 },
       { k: "circleSegs", l: "Segmentos dos furos redondos", t: "num", step: 2, min: 8, max: 96, mesh: true },
       { k: "maxEdge", l: "Aresta máxima (face)", u: "mm", t: "num", step: 1, min: 4, max: 300, mesh: true },
       { k: "barrelSegs", l: "Segmentos da tala", t: "num", step: 8, min: 24, max: 512, mesh: true },
@@ -306,6 +308,7 @@
       return;
     }
     const isFill = sh.type === "fill";
+    const circ = WS.Editor.asCircle(sh.nodes);
     const ni = editor.selNode, node = ni >= 0 && (editor.selPath || 0) === 0 ? sh.nodes[ni] : null;
     const nRamp = sh.nodes.filter(n => n.h != null && n.h !== "" && isFinite(+n.h)).length;
     const rampHtml = sh.type !== "relief" || sh.adv ? "" : node
@@ -319,6 +322,9 @@
         <option value="relief" ${sh.type === "relief" ? "selected" : ""}>Relevo / rebaixo</option>
         <option value="fill" ${isFill ? "selected" : ""}>Tampar (devolve a face)</option></select></div>
       <div class="row"><label>Camada <span class="unit">(maior cobre as menores)</span></label><span class="stepper"><button id="sLayerDn">−</button><input type="number" id="sLayer" step="1" value="${Math.round(+sh.layer || 0)}"><button id="sLayerUp">+</button></span></div>
+      ${circ ? `<div class="row"><label>Ø do círculo <span class="unit">(mm)</span></label><input type="number" id="sCircD" step="0.5" min="0.5" value="${+(2 * circ.r).toFixed(2)}"></div>
+      <div class="row"><label>Centro X <span class="unit">(mm)</span></label><input type="number" id="sCircX" step="0.5" value="${+circ.cx.toFixed(2)}"></div>
+      <div class="row"><label>Centro Y <span class="unit">(mm)</span></label><input type="number" id="sCircY" step="0.5" value="${+circ.cy.toFixed(2)}"></div>` : ""}
       ${isFill ? `<div class="info">Tampar: onde esta forma passa, as formas de camadas <b>abaixo</b> dela somem e a face volta ao nível de base. As bordas novas do recorte ganham o chanfro da própria forma de baixo.</div>` : ""}
       ${rampHtml}
       ${sh.type === "relief" ? `<div class="row"><label>Altura <span class="unit">(mm, + sobe, − rebaixa)</span></label><input type="number" id="sH" step="0.5" value="${sh.height}"></div>` : ""}
@@ -346,6 +352,20 @@
       ${sh.group ? `<div class="info" id="sGroupInfo">No grupo <b>${String(sh.group).replace(/</g, "&lt;")}</b>. <button id="sUngroupOne" class="mini">Tirar do grupo</button></div>` : ""}
       <div class="btns"><button id="sDup">Duplicar (Ctrl+D)</button><button id="sDel" class="danger">Apagar</button></div>`;
     $("sName").oninput = (e) => { sh.name = e.target.value; saveSoon(); };
+    if (circ) {
+      // refaz o círculo (contorno de dentro); no modo avançado a borda do chanfro anda junto com o centro
+      const setCirc = () => {
+        const d = +$("sCircD").value, x = +$("sCircX").value, y = +$("sCircY").value;
+        if (!(d > 0) || !isFinite(x) || !isFinite(y)) return;
+        const dx = x - circ.cx, dy = y - circ.cy;
+        if (sh.outerNodes) for (const n of sh.outerNodes) { n.x += dx; n.y += dy; }
+        sh.nodes = WS.Editor.circleNodes(x, y, d / 2);
+        circ.cx = x; circ.cy = y; circ.r = d / 2;
+        editor.selNode = -1;
+        app.onChange(false);
+      };
+      for (const id of ["sCircD", "sCircX", "sCircY"]) { $(id).oninput = setCirc; $(id).onchange = commit; }
+    }
     $("sName").onchange = commit;
     $("sType").onchange = (e) => {
       sh.type = e.target.value;
@@ -517,6 +537,8 @@
   }
   function loadProject(o) {
     app.state.params = Object.assign({}, Wheel.DEFAULTS, o.params || {});
+    // Alta / Média / Jogo: valores atuais do preset (campos novos de malha entram certos em projetos antigos)
+    if (Wheel.QUALITY[app.state.params.meshQuality]) Object.assign(app.state.params, Wheel.QUALITY[app.state.params.meshQuality]);
     // projetos antigos (sem a ligação) mantêm o Ø da calota que tinham
     if (o.params && o.params.capLink === undefined) app.state.params.capLink = false;
     if (app.state.params.capLink) app.state.params.capD = Wheel.capAutoD(app.state.params);
