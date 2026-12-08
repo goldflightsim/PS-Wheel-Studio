@@ -5,9 +5,7 @@ triangula a face inteira de uma vez e gera a tala. Não existe costura nem merge
 linhas pretas de junção.
 
 ## Abrir
-- Duplo clique em **`Abrir Wheel Studio.bat`**: sobe o servidor local e abre a página no navegador
-  (feche a janela preta para parar). Precisa do Node.js.
-- Ou duplo clique em `index.html` (Chrome / Edge), sem servidor.
+- Duplo clique em `index.html` (Chrome / Edge), sem servidor.
 - Ou online, pelo GitHub Pages (o mesmo app, rodando direto no navegador; o projeto fica salvo no navegador de quem usa).
 
 Sem instalação e sem bibliotecas de terceiros. O projeto fica salvo automaticamente no navegador;
