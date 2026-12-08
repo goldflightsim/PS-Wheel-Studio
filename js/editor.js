@@ -29,6 +29,7 @@
   }
   const G = root.WS.G;
   const HIT = 8; // px
+  const T = (s) => (root.WS.I18n ? root.WS.I18n.t(s) : s); // idioma da interface (i18n.js)
 
   const COLORS = {
     hole: { fill: "rgba(235,80,80,0.28)", line: "#ff6b6b" },
@@ -236,7 +237,7 @@
         ctx.beginPath(); ctx.moveTo(c[0] - 8, c[1]); ctx.lineTo(c[0] + 8, c[1]); ctx.moveTo(c[0], c[1] - 8); ctx.lineTo(c[0], c[1] + 8); ctx.stroke();
         const t = this.app.calibTargetMM ? this.app.calibTargetMM() : 0;
         ctx.fillStyle = "#ffd84d"; ctx.font = "12px Segoe UI, sans-serif";
-        ctx.fillText(`${pts.length} pontos · erro médio ${(fit.err * this.view.zoom).toFixed(1)} px · vira Ø ${t.toFixed(1)} mm`, c[0] + 10, c[1] - 10);
+        ctx.fillText(T(`${pts.length} pontos · erro médio ${(fit.err * this.view.zoom).toFixed(1)} px · vira Ø ${t.toFixed(1)} mm`), c[0] + 10, c[1] - 10);
       }
       for (const q of pts) {
         const s = this.toScreen(q[0], q[1]);
@@ -254,7 +255,7 @@
       calib: "Calibrar (C): clique 3 ou mais pontos na borda do aro da foto (espalhados) · arraste um ponto para corrigir · Enter aplica · Backspace desfaz · Esc cancela",
     }[this.tool];
     const tgtHint = this.tool === "pen" && this.app.penTarget ? (this.app.penTarget.which === "outer" ? "REDESENHANDO a borda do chanfro · " : "REDESENHANDO o contorno interno · ") : "";
-    ctx.fillText(tgtHint + hint + "   ·   roda = zoom · botão do meio ou Espaço+arrasto = mover vista", 10, h - 10);
+    ctx.fillText((tgtHint ? T(tgtHint) + " " : "") + T(hint) + "   " + T("· roda = zoom · botão do meio ou Espaço+arrasto = mover vista"), 10, h - 10);
     const wm = this.toWorld(this.mouse[2] || 0, this.mouse[3] || 0);
     ctx.fillText(`x ${wm[0].toFixed(1)}  y ${wm[1].toFixed(1)} mm   r ${Math.hypot(wm[0], wm[1]).toFixed(1)} mm`, 10, h - 28); // acima da dica (o topo tem o título flutuante)
   };

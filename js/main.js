@@ -97,7 +97,8 @@
   const FOLD = "ps-wheel-studio-folded";
   let folded;
   try { folded = new Set(JSON.parse(localStorage.getItem(FOLD) || "[]")); } catch (e) { folded = new Set(); }
-  const secKey = (sec) => sec.id || (sec.querySelector(":scope > h3") || {}).textContent || "";
+  // data-key = título em português (o texto na tela pode estar traduzido)
+  const secKey = (sec) => sec.id || sec.dataset.key || (sec.querySelector(":scope > h3") || {}).textContent || "";
   function applyFolds() {
     const I = window.WS.Icons;
     document.querySelectorAll("#panel > .sec").forEach(sec => {
@@ -144,6 +145,7 @@
       const el = document.createElement("div");
       el.className = "sec";
       el.innerHTML = `<h3>${sec.title}</h3>`;
+      el.dataset.key = sec.title;
       for (const f of sec.fields) {
         if (f.show && !f.show(p)) continue;
         const row = document.createElement("div");
@@ -191,6 +193,7 @@
     if (im) {
       const el = document.createElement("div");
       el.className = "sec";
+      el.dataset.key = "Foto de referência";
       el.innerHTML = `<h3>Foto de referência</h3>
         <div class="row"><label>Opacidade</label><input type="range" id="imOp" min="0.05" max="1" step="0.05" value="${im.opacity}"></div>
         <div class="row"><label>Calibrar por</label><select id="imTgt">
@@ -447,7 +450,7 @@
     app.lastOutlines = res.outlines || [];
     const f = Wheel.stats(res.face), b = Wheel.stats(res.barrel), x = Wheel.stats(res.misc);
     const closed = !f.open && !f.nonManifold && !b.open && !b.nonManifold && !x.open && !x.nonManifold;
-    const fmt = (v) => v.toLocaleString("pt-BR");
+    const fmt = (v) => v.toLocaleString(WS.I18n.locale());
     $("stats").innerHTML = `${fmt(f.tris + b.tris + x.tris)} triângulos (face ${fmt(f.tris)}, tala ${fmt(b.tris)}, parafusos/calota ${fmt(x.tris)}) · ` +
       (closed ? `<span class="ok">malha fechada, sem costuras</span>` : `<span class="bad">${f.open + b.open + x.open} bordas abertas</span>`) +
       ` · ${Math.round(performance.now() - t0)} ms`;
@@ -563,7 +566,7 @@
     const ids = new Set(app.state.shapes.map(s => s.id));
     let id;
     do { id = "f" + nextId++; } while (ids.has(id));
-    const sh = { id, name: `Forma ${nextId - 1}`, type: "hole", height: 0, chamfer: 2, nodes };
+    const sh = { id, name: `${WS.I18n.lang === "en" ? "Shape" : "Forma"} ${nextId - 1}`, type: "hole", height: 0, chamfer: 2, nodes };
     app.state.shapes.push(sh);
     return sh;
   };
@@ -571,15 +574,16 @@
   const updateTabCount = () => { const b = document.querySelector('.tabs [data-tab="elements"]'); if (b) b.textContent = `Elementos (${app.state.shapes.length})`; };
   const newGroupName = () => {
     const used = new Set(app.state.shapes.map(s => s.group).filter(Boolean));
-    let i = 1; while (used.has("Grupo " + i)) i++;
-    return "Grupo " + i;
+    const g = WS.I18n.lang === "en" ? "Group " : "Grupo ";
+    let i = 1; while (used.has(g + i)) i++;
+    return g + i;
   };
   // clona com tudo (avançada, rampa, camada, pintura...), deslocada 10 mm para aparecer ao lado
   const cloneShape = (sh, group) => {
     const c = JSON.parse(JSON.stringify(sh));
     const id = app.newShape([]).id;
     app.state.shapes.pop();
-    c.id = id; c.name = (sh.name || "Forma") + " cópia";
+    c.id = id; c.name = (sh.name || "Forma") + (WS.I18n.lang === "en" ? " copy" : " cópia");
     const mv = (n) => { n.x += 10; n.y -= 10; };
     c.nodes.forEach(mv); if (c.outerNodes) c.outerNodes.forEach(mv);
     if (group) c.group = group; else delete c.group;
@@ -663,7 +667,7 @@
   };
   app.applyCalib = () => {
     const im = app.state.image, fit = Editor.fitCircle(editor.calib);
-    if (!im || !fit) { alert("Clique pelo menos 3 pontos na borda do aro da foto."); return; }
+    if (!im || !fit) { alert(WS.I18n.t("Clique pelo menos 3 pontos na borda do aro da foto.")); return; }
     const k = app.calibTargetMM() / 2 / fit.r;
     // escala em torno do centro ajustado e leva esse centro para a origem
     im.x = (im.x - fit.cx) * k; im.y = (im.y - fit.cy) * k; im.scale *= k;
@@ -696,14 +700,14 @@
   setTimeout(() => editor.fit(), 0);
 
   $("bNew").onclick = () => {
-    if (!confirm("Começar um projeto novo? (o atual some se não estiver salvo)")) return;
+    if (!confirm(WS.I18n.t("Começar um projeto novo? (o atual some se não estiver salvo)"))) return;
     loadProject({ params: Wheel.DEFAULTS, shapes: [] });
   };
   $("bOpen").onclick = () => $("fOpen").click();
   $("fOpen").onchange = (e) => {
     const f = e.target.files[0];
     if (!f) return;
-    f.text().then(t => { try { loadProject(JSON.parse(t)); } catch (err) { alert("Arquivo inválido: " + err.message); } });
+    f.text().then(t => { try { loadProject(JSON.parse(t)); } catch (err) { alert(WS.I18n.t("Arquivo inválido: ") + err.message); } });
     e.target.value = "";
   };
   $("bSave").onclick = () => download(`${fileBase()}.wheel.json`, JSON.stringify(projectJSON(true), null, 1), "application/json");
@@ -740,4 +744,6 @@
   $("bPaint").onclick = () => $("bPaint").classList.toggle("on", app.togglePaint());
   $("bPaint").classList.add("on");
   window.addEventListener("resize", () => {});
+  // troca de idioma: redesenha o painel e o status (números no formato do idioma)
+  window.addEventListener("ws-lang", () => { buildPanel(); rebuild(); });
 })();

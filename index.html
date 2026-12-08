@@ -19,11 +19,6 @@
     <button id="bExportFbx" data-icon="export" class="accent" title="Exportar FBX (cm, Y para cima) para o Automation / Unreal">Exportar FBX</button>
   </div>
   <div class="group">
-    <button data-tool="select" data-icon="select" class="icon-only" title="Selecionar (V)" aria-label="Selecionar"><kbd>V</kbd></button>
-    <button data-tool="pen" data-icon="pen" class="icon-only" title="Caneta (P)" aria-label="Caneta"><kbd>P</kbd></button>
-    <button data-tool="image" data-icon="move" class="icon-only" title="Mover imagem (I)" aria-label="Mover imagem"><kbd>I</kbd></button>
-  </div>
-  <div class="group">
     <button id="bImg" data-icon="image" title="Carregar foto de frente da roda">Foto de referência</button>
     <button id="bImgDel" data-icon="trash" class="icon-only" title="Remover a foto" aria-label="Remover a foto"></button>
   </div>
@@ -31,12 +26,21 @@
     <button id="bUndo" data-icon="undo" class="icon-only" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"></button>
     <button id="bRedo" data-icon="redo" class="icon-only" title="Refazer (Ctrl+Y)" aria-label="Refazer"></button>
   </div>
+  <div class="group lang" role="group" aria-label="Idioma">
+    <button data-lang="pt" title="Português">PT</button>
+    <button data-lang="en" title="English">EN</button>
+  </div>
   <input type="file" id="fOpen" accept=".json,application/json" hidden>
   <input type="file" id="fImg" accept="image/*" hidden>
 </header>
 <main>
   <section class="pane">
     <div class="pane-title">Desenho (vista frontal) <button id="bFit" data-icon="fit" class="mini" title="Enquadrar (F)">Enquadrar <kbd>F</kbd></button></div>
+    <div class="toolbar" role="toolbar" aria-label="Ferramentas">
+      <button data-tool="select" data-icon="select" data-tip="Selecionar" aria-label="Selecionar"><kbd>V</kbd></button>
+      <button data-tool="pen" data-icon="pen" data-tip="Caneta" aria-label="Caneta"><kbd>P</kbd></button>
+      <button data-tool="image" data-icon="move" data-tip="Mover imagem" aria-label="Mover imagem"><kbd>I</kbd></button>
+    </div>
     <canvas id="c2d" tabindex="0"></canvas>
   </section>
   <section class="pane">
@@ -62,6 +66,7 @@
 <script src="js/sample.js"></script>
 <script src="js/meshout.js"></script>
 <script src="js/fbx.js"></script>
+<script src="js/i18n.js"></script>
 <script src="js/icons.js"></script>
 <script src="js/viewer.js"></script>
 <script src="js/editor.js"></script>

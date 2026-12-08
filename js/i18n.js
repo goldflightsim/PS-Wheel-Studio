@@ -1,0 +1,221 @@
+// Idioma da interface (PT / EN). O código continua escrevendo em português; aqui o texto é trocado na tela:
+// - textos e atributos (title, placeholder, aria-label, data-tip) do DOM, inclusive o que o app cria depois
+//   (MutationObserver), guardando o original para poder voltar ao português;
+// - WS.I18n.t(texto) para o que não é DOM (canvas, alert/confirm).
+// Chaves = texto em português com espaços colapsados. Texto que muda (números, nomes) vai em PAT (regex).
+// Para um texto novo na interface: acrescente a tradução em EN (ou um padrão em PAT).
+(function (root) {
+  "use strict";
+  const STORE = "ps-wheel-studio-lang";
+  const EN = {
+    // cabeçalho e painéis
+    "Começar do zero": "Start from scratch", "Novo": "New", "Abrir": "Open", "Salvar": "Save",
+    "Abrir projeto .wheel.json": "Open project .wheel.json", "Salvar projeto .wheel.json": "Save project .wheel.json",
+    "Exportar OBJ (metros) para o Blender": "Export OBJ (metres) for Blender", "Exportar FBX": "Export FBX",
+    "Exportar FBX (cm, Y para cima) para o Automation / Unreal": "Export FBX (cm, Y up) for Automation / Unreal",
+    "Selecionar": "Select", "Caneta": "Pen", "Mover imagem": "Move image", "Ferramentas": "Tools", "Idioma": "Language",
+    "Foto de referência": "Reference photo", "Carregar foto de frente da roda": "Load a front photo of the wheel",
+    "Remover a foto": "Remove the photo", "Desfazer": "Undo", "Refazer": "Redo", "Desfazer (Ctrl+Z)": "Undo (Ctrl+Z)", "Refazer (Ctrl+Y)": "Redo (Ctrl+Y)",
+    "Desenho (vista frontal)": "Drawing (front view)", "Enquadrar": "Fit", "Enquadrar (F)": "Fit (F)",
+    "Frente": "Front", "Lado": "Side", "Trás": "Back", "Arame": "Wireframe", "Facetado": "Faceted", "Pintura": "Paint",
+    "Arame (wireframe)": "Wireframe", "Facetado (sem suavizar)": "Faceted (no smoothing)",
+    "Pintura: cores por slot (Primária claro, Secundária preto, Lip cinza, Parafusos grafite, Calota vermelho, Misc1 dourado)":
+      "Paint: colours by slot (Primary light, Secondary black, Lip grey, Bolts graphite, CenterCap red, Misc1 gold)",
+    "Roda e forma": "Wheel & shape", "Avisos": "Warnings",
+    "malha fechada, sem costuras": "closed mesh, no seams", "WebGL indisponível neste navegador.": "WebGL is not available in this browser.",
+    // seções de parâmetros
+    "Roda": "Wheel", "Nome da roda": "Wheel name", "ex.: Abarth 10 raios": "e.g. Abarth 10 spoke", "Raios (repetições)": "Spokes (repeats)",
+    "Aro": "Rim size", "Tala": "Width", "ET (offset)": "ET (offset)", "pol": "in", "(pol)": "(in)", "Borda": "Edge",
+    "Face até a borda (sem aba)": "Face to the edge (no lip)", "Com aba aparente": "Visible lip",
+    "Face": "Face", "Espessura dos raios": "Spoke thickness", "Chanfro da borda": "Edge chamfer", "Concavidade pelo ET": "Concavity from ET",
+    "Concavidade": "Concavity", "Curva da concavidade": "Concavity curve", "Raio do cubo plano": "Flat hub radius",
+    "Furação e furo central": "Bolt pattern & center bore", "Parafusos": "Bolts", "PCD (diâmetro)": "PCD (diameter)",
+    "Ø furo do parafuso": "Ø bolt hole", "Chanfro dos furos": "Hole chamfer", "Ângulo da furação": "Bolt pattern angle", "Ø furo central": "Ø center bore",
+    "Tala (barril)": "Barrel", "Altura da aba": "Flange height", "Espessura da aba": "Flange thickness", "Parede": "Wall",
+    "Fundo do poço": "Drop centre depth", "Posição do poço (0 = fora)": "Drop centre position (0 = outside)", "Recuo da face": "Face recess",
+    "Parafusos e calota": "Bolts & center cap", "Parafusos cobertos pela calota": "Bolts covered by the cap", "Gerar parafusos": "Generate bolts",
+    "Sextavado (chave)": "Hex (wrench size)", "Altura da cabeça": "Head height", "Recuo da cabeça": "Head recess",
+    "Gerar calota central": "Generate center cap", "Estilo do centro": "Center style", "Calota abaulada": "Domed cap",
+    "Center lock (decorativo)": "Center lock (decorative)", "Ø ligado ao furo central": "Ø linked to center bore",
+    "Ø da calota / center lock": "Ø cap / center lock", "Abaulado (calota / emblema)": "Dome (cap / emblem)", "Altura da porca": "Nut height",
+    "Entalhes na borda": "Edge notches", "Largura do entalhe": "Notch width", "Profundidade do entalhe": "Notch depth", "Ø do anel": "Ring Ø",
+    "Largura do anel": "Ring width", "Altura do anel": "Ring height", "Pintura da porca": "Nut paint", "Pintura do anel": "Ring paint",
+    "Pintura do emblema": "Emblem paint",
+    "Parafusos cobertos: sem furos nem parafusos na malha (a furação fica guardada) e a calota pode crescer por cima deles. Saem junto com a roda: parafusos no slot Bolts, calota no slot CenterCap. A cabeça do parafuso fica dentro do furo: aumente o Ø do furo do parafuso (ex.: 23 mm) para caber o sextavado.":
+      "Covered bolts: no bolt holes or bolts in the mesh (the pattern is kept) and the cap can grow over them. They are exported with the wheel: bolts in the Bolts slot, cap in the CenterCap slot. The bolt head sits inside the hole: increase the bolt hole Ø (e.g. 23 mm) so the hex fits.",
+    "Pintura (slots do Automation)": "Paint (Automation slots)", "Superfície da face": "Face surface", "Paredes e chanfros": "Walls and chamfers",
+    "Dentro das janelas": "Inside the windows", "Traseira da face": "Back of the face", "Borda externa da face": "Outer edge of the face",
+    "Rebaixos ficam na Secundária e relevos na mesma pintura da face, a menos que a forma escolha outra. Abas da tala vão no Lip; parafusos no Bolts e a calota no CenterCap. No FBX cada slot vira um material: Primary, Secondary, Lip, Bolts, CenterCap.":
+      "Pockets go in Secondary and raised shapes use the face paint, unless the shape picks another. Barrel flanges go in Lip; bolts in Bolts and the cap in CenterCap. In the FBX each slot becomes a material: Primary, Secondary, Lip, Bolts, CenterCap.",
+    "Primária": "Primary", "Secundária": "Secondary", "Misc1 (extra)": "Misc1 (extra)", "Automática": "Automatic",
+    "Malha": "Mesh", "Qualidade": "Quality", "Alta (render)": "High (render)", "Média": "Medium", "Jogo (low poly)": "Game (low poly)",
+    "Personalizada": "Custom", "Passo máximo do contorno": "Max outline step", "Ângulo por segmento de curva": "Angle per curve segment",
+    "Segmentos dos furos redondos": "Round hole segments", "Aresta máxima (face)": "Max edge (face)", "Segmentos da tala": "Barrel segments",
+    // foto de referência
+    "Opacidade": "Opacity", "Calibrar por": "Calibrate by", "Borda externa da roda": "Outer edge of the wheel", "Assento do pneu (aro)": "Tyre seat (rim)",
+    "Diâmetro medido (mm)": "Measured diameter (mm)", "Diâmetro": "Diameter", "Aplicar calibração (Enter)": "Apply calibration (Enter)",
+    "Calibrar: clicar na borda da foto (C)": "Calibrate: click the edge in the photo (C)", "Centro X": "Center X", "Centro Y": "Center Y",
+    "Escala": "Scale", "Rotação": "Rotation", "Mais preciso:": "Most accurate:", "Calibrar": "Calibrate",
+    ", clique 4 a 8 pontos espalhados na borda do aro da foto (dê zoom), Enter. A foto é centralizada e escalada sozinha. Ajuste fino: setas movem 0,5 mm, Shift+roda escala 1% (Ctrl+Shift 0,1%).":
+      ", click 4 to 8 points spread around the rim edge in the photo (zoom in), Enter. The photo is centred and scaled for you. Fine tuning: arrows move 0.5 mm, Shift+wheel scales 1% (Ctrl+Shift 0.1%).",
+    "Clique pelo menos 3 pontos na borda do aro da foto.": "Click at least 3 points on the rim edge in the photo.",
+    "Começar um projeto novo? (o atual some se não estiver salvo)": "Start a new project? (the current one is lost if not saved)",
+    "Arquivo inválido: ": "Invalid file: ",
+    // elementos e forma
+    "Elementos": "Elements", "Tampar": "Cover", "Furo": "Hole", "Relevo": "Raised", "Rebaixo": "Pocket", "· avançada": "· advanced", "· rampa": "· ramp",
+    "Nenhuma forma ainda. Desenhe com a Caneta (P).": "No shapes yet. Draw with the Pen (P).",
+    "Clique seleciona · Ctrl/Shift+clique soma ou tira · clique no grupo seleciona ele inteiro. No desenho, clicar numa forma de um grupo pega o grupo todo.":
+      "Click selects · Ctrl/Shift+click adds or removes · click a group to select all of it. In the drawing, clicking a shape in a group picks the whole group.",
+    "Agrupar (Ctrl+G)": "Group (Ctrl+G)", "Desagrupar": "Ungroup", "Clonar seleção (Ctrl+D)": "Clone selection (Ctrl+D)",
+    "Clonar individual (Ctrl+Shift+D)": "Clone single (Ctrl+Shift+D)", "Selecionar tudo (Ctrl+A)": "Select all (Ctrl+A)", "Apagar seleção": "Delete selection",
+    "Copia tudo o que está selecionado; grupos viram um grupo novo": "Copies everything selected; groups become a new group",
+    "Copia só a forma principal (a destacada), fora de qualquer grupo": "Copies only the main (highlighted) shape, outside any group",
+    "Camada": "Layer", "(soma em todas)": "(adds to all)", "(maior cobre as menores)": "(higher covers lower)",
+    "Arraste qualquer uma no desenho para mover todas juntas.": "Drag any of them in the drawing to move them all together.",
+    "Forma": "Shape", "Forma selecionada": "Selected shape", "Nome": "Name", "Tipo": "Type",
+    "Nenhuma forma selecionada. Use a Caneta (P) para desenhar o contorno de um furo ou de um relevo dentro de UM raio; as outras cópias aparecem sozinhas.":
+      "No shape selected. Use the Pen (P) to draw the outline of a hole or a raised shape inside ONE spoke; the other copies appear by themselves.",
+    "Furo (vazado)": "Hole (through)", "Relevo / rebaixo": "Raised / pocket", "Tampar (devolve a face)": "Cover (restores the face)",
+    "Tampar: onde esta forma passa, as formas de camadas": "Cover: where this shape passes, shapes on layers", "abaixo": "below",
+    "dela somem e a face volta ao nível de base. As bordas novas do recorte ganham o chanfro da própria forma de baixo.":
+      "it disappear and the face returns to base level. The new cut edges get the chamfer of the shape underneath.",
+    "(mm; vazio = da forma)": "(mm; empty = shape's)", "Usar a altura da forma": "Use the shape height", "Tirar a rampa (todos)": "Remove the ramp (all)",
+    "Rampa:": "Ramp:", "clique num ponto da forma para dar uma altura só para ele; o topo inclina entre os pontos.":
+      "click a point of the shape to give it its own height; the top slopes between the points.",
+    "Altura": "Height", "(mm, + sobe, − rebaixa)": "(mm, + raises, − sinks)", "Edição avançada.": "Advanced editing.", "Vermelho": "Red",
+    "= o buraco;": "= the hole;", "= o topo do relevo;": "= the top of the raised shape;", "= o fundo da cavidade;": "= the bottom of the pocket;",
+    "laranja": "orange",
+    "= onde o chanfro começa. O chanfro preenche o espaço entre os dois: mais largo = mais suave. Arraste os pontos de qualquer um dos dois contornos.":
+      "= where the chamfer starts. The chamfer fills the space between the two: wider = softer. Drag the points of either outline.",
+    "Profundidade do chanfro": "Chamfer depth", "Redesenhar buraco": "Redraw hole", "Redesenhar topo": "Redraw top", "Redesenhar fundo": "Redraw bottom",
+    "Redesenhar borda do chanfro": "Redraw chamfer edge", "Voltar ao simples": "Back to simple", "Chanfro": "Chamfer",
+    "Desenhar o contorno exato onde o chanfro começa": "Draw the exact outline where the chamfer starts", "Edição avançada do chanfro": "Advanced chamfer editing",
+    "Unir com as cópias vizinhas": "Merge with neighbouring copies", "Fundo plano": "Flat bottom", "Topo plano": "Flat top",
+    "(não acompanha o que está embaixo)": "(does not follow what is underneath)", "Ajustar altura da base": "Adjust base height", "Altura da base": "Base height",
+    "(mm; 0 = ponto mais baixo embaixo, negativo afunda)": "(mm; 0 = lowest point underneath, negative sinks)",
+    "(mm; 0 = ponto mais alto embaixo, negativo afunda)": "(mm; 0 = highest point underneath, negative sinks)",
+    "Pintura do fundo": "Bottom paint", "Pintura do topo": "Top paint", "Pintura do chanfro / paredes": "Chamfer / wall paint",
+    "Pintura de dentro do furo": "Inside-hole paint", "Contornar parafusos": "Avoid bolts", "Folga em volta do furo": "Clearance around the hole",
+    "Girar": "Rotate", "(°, + anti-horário)": "(°, + counter-clockwise)", "em volta dela": "around itself", "em volta do centro da roda": "around the wheel center",
+    "−0,1": "−0.1", "+0,1": "+0.1", "No grupo": "In group", "Tirar do grupo": "Remove from group", "Duplicar (Ctrl+D)": "Duplicate (Ctrl+D)", "Apagar": "Delete",
+    "Português": "Português", "English": "English",
+    // nomes internos que aparecem nos avisos
+    "furo central": "center bore", "furo de parafuso": "bolt hole",
+    // canvas (editor.js)
+    "Selecionar (V): clique numa forma, arraste pontos/alças · Alt+arrasto separa a alça · duplo clique alterna canto/curva · Del apaga":
+      "Select (V): click a shape, drag points/handles · Alt+drag breaks the handle · double-click toggles corner/curve · Del deletes",
+    "Caneta (P): clique = ponto de canto · clique e arraste = curva · clique no 1º ponto ou Enter fecha · Esc cancela · Backspace desfaz ponto":
+      "Pen (P): click = corner point · click and drag = curve · click the 1st point or Enter closes · Esc cancels · Backspace removes a point",
+    "Imagem (I): arraste = mover · setas = 0,5 mm (Shift 5 mm) · Shift+roda = escala 1% (Ctrl 0,1%) · Alt+roda = girar 0,5° (Ctrl 0,05°)":
+      "Image (I): drag = move · arrows = 0.5 mm (Shift 5 mm) · Shift+wheel = scale 1% (Ctrl 0.1%) · Alt+wheel = rotate 0.5° (Ctrl 0.05°)",
+    "Calibrar (C): clique 3 ou mais pontos na borda do aro da foto (espalhados) · arraste um ponto para corrigir · Enter aplica · Backspace desfaz · Esc cancela":
+      "Calibrate (C): click 3 or more points on the rim edge in the photo (spread out) · drag a point to fix it · Enter applies · Backspace undoes · Esc cancels",
+    "REDESENHANDO a borda do chanfro ·": "REDRAWING the chamfer edge ·", "REDESENHANDO o contorno interno ·": "REDRAWING the inner outline ·",
+    "· roda = zoom · botão do meio ou Espaço+arrasto = mover vista": "· wheel = zoom · middle button or Space+drag = pan",
+  };
+  const q = (s) => EN[s] || s; // nome entre aspas: traduz só se for um nome interno conhecido
+  const PAT = [
+    [/^Elementos \((\d+)\)$/, "Elements ($1)"],
+    [/^(\d+) formas selecionadas$/, "$1 shapes selected"],
+    [/^(\d+) formas$/, "$1 shapes"],
+    [/^Apagar seleção \((\d+)\)$/, "Delete selection ($1)"],
+    [/^Editar só "(.*)"$/s, 'Edit only "$1"'],
+    [/^Altura do ponto (\d+)$/, "Height of point $1"],
+    [/^(\d+) ponto\(s\) com altura própria; o topo é interpolado entre eles\.$/, "$1 point(s) with their own height; the top is interpolated between them."],
+    [/^(\d+) pontos · arraste pontos e alças no desenho · \[ e \] giram 1° \(Shift 15°\)$/, "$1 points · drag points and handles in the drawing · [ and ] rotate 1° (Shift 15°)"],
+    [/^O que está embaixo tem ([\d.-]+) mm de desnível: com ([\d.-]+) a base fica no ponto mais (alto|baixo)\.$/,
+      (m, a, b, c) => `What is underneath has ${a} mm of height difference: with ${b} the base sits at the ${c === "alto" ? "highest" : "lowest"} point.`],
+    [/^([\d.,]+) triângulos \(face ([\d.,]+), tala ([\d.,]+), parafusos\/calota ([\d.,]+)\) ·$/, "$1 triangles (face $2, barrel $3, bolts/cap $4) ·"],
+    [/^(\d+) bordas abertas$/, "$1 open edges"],
+    [/^Erro ao gerar: (.*)$/s, "Generation error: $1"],
+    [/^· assento Ø ([\d.]+) mm · tala ([\d.]+) mm$/, "· tyre seat Ø $1 mm · width $2 mm"],
+    [/^Face Ø ([\d.]+) mm \(([\d.]+)"\) · borda da aba Ø ([\d.]+)"$/, 'Face Ø $1 mm ($2") · flange edge Ø $3"'],
+    [/^Concavidade ([\d.-]+) mm · (.*)$/, (m, a, b) => `Concavity ${a} mm · ${b === "sem aba: a borda da face é o começo da tala" ? "no lip: the face edge is where the barrel starts" : "with lip: the face sits behind the lip"}`],
+    [/^(\d+) pontos · erro médio ([\d.]+) px · vira Ø ([\d.]+) mm$/, "$1 points · mean error $2 px · becomes Ø $3 mm"],
+    // avisos da geração (wheel.js)
+    [/^⚠ (.*)$/s, (m, a) => "⚠ " + tr(a)],
+    [/^"(.*)": um dos contornos cruza a si mesmo: ignorada\.$/s, (m, a) => `"${q(a)}": one of the outlines crosses itself: ignored.`],
+    [/^"(.*)": o contorno do chanfro precisa envolver o contorno do buraco sem encostar: ignorada\.$/s, (m, a) => `"${q(a)}": the chamfer outline must surround the hole outline without touching it: ignored.`],
+    [/^"(.*)": unir e contornar parafusos não valem na edição avançada \(desenhe o contorno já desviando\)\.$/s, (m, a) => `"${q(a)}": merge and avoid bolts do not work in advanced editing (draw the outline already going around).`],
+    [/^Forma "(.*)" cruza a si mesma: ignorada\.$/s, (m, a) => `Shape "${q(a)}" crosses itself: ignored.`],
+    [/^"(.*)" passava da borda da face: foi cortada na borda\.$/s, (m, a) => `"${q(a)}" went past the face edge: it was cut at the edge.`],
+    [/^"(.*)" encostava no furo central: foi recortada em volta dele\.$/s, (m, a) => `"${q(a)}" touched the center bore: it was cut around it.`],
+    [/^"(.*)": esse furo separaria o centro da roda do resto: ignorado\.$/s, (m, a) => `"${q(a)}": this hole would separate the wheel center from the rest: ignored.`],
+    [/^"(.*)" passa da borda da face: ignorada\.$/s, (m, a) => `"${q(a)}" goes past the face edge: ignored.`],
+    [/^"(.*)" cruza "(.*)": ignorada\.(.*)$/s, (m, a, b, tip) => `"${q(a)}" crosses "${q(b)}": ignored.` +
+      (tip.includes("Unir") ? ' Tick "Merge with neighbouring copies".' : tip.includes("Contornar") ? ' Tick "Avoid bolts".' : tip ? " Or put one of the two on a higher layer." : "")],
+    [/^"(.*)" cruza o contorno interno de "(.*)": precisa ficar toda no chanfro ou toda dentro dele\. Ignorada\.$/s,
+      (m, a, b) => `"${q(a)}" crosses the inner outline of "${q(b)}": it must sit fully on the chamfer or fully inside it. Ignored.`],
+    [/^Chanfro de "(.*)" limitado a ([\d.]+) mm \(a forma é estreita demais para ([\d.]+) mm\)\.$/s, (m, a, b, c) => `Chamfer of "${q(a)}" limited to ${b} mm (the shape is too narrow for ${c} mm).`],
+    [/^Parafusos cobertos: a calota precisa de pelo menos (\d+) mm para cobrir a furação\.$/, "Covered bolts: the cap needs at least $1 mm to cover the bolt pattern."],
+  ];
+
+  let lang = "pt";
+  try { lang = localStorage.getItem(STORE) || ((navigator.language || "pt").toLowerCase().startsWith("pt") ? "pt" : "en"); } catch (e) { /* sem storage */ }
+
+  function tr(s) {
+    if (lang !== "en" || s == null) return s;
+    const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(String(s));
+    const core = m[2].replace(/\s+/g, " ");
+    if (!core) return s;
+    let out = EN[core];
+    if (out == null) for (const [re, rep] of PAT) { if (re.test(core)) { out = core.replace(re, rep); break; } }
+    return out == null ? s : (m[1] ? " " : "") + out + (m[3] ? " " : "");
+  }
+
+  // ---------------------------------------------------------------- DOM
+  const ATTRS = ["title", "placeholder", "aria-label", "data-tip"];
+  const SKIP = (el) => !el || el.closest("script, style, .nm, [data-notr]");
+  function doText(n) {
+    if (SKIP(n.parentElement)) return;
+    const src = n.__out === n.nodeValue && n.__src != null ? n.__src : n.nodeValue;
+    const out = tr(src);
+    n.__src = src; n.__out = out;
+    if (n.nodeValue !== out) n.nodeValue = out;
+  }
+  function doAttrs(el) {
+    if (SKIP(el)) return;
+    const S = el.__a || (el.__a = {});
+    for (const a of ATTRS) {
+      if (!el.hasAttribute(a)) continue;
+      const cur = el.getAttribute(a), rec = S[a];
+      const src = rec && rec.out === cur ? rec.src : cur;
+      const out = tr(src);
+      S[a] = { src, out };
+      if (cur !== out) el.setAttribute(a, out);
+    }
+  }
+  function walk(rootNode) {
+    if (rootNode.nodeType === 3) return doText(rootNode);
+    if (rootNode.nodeType !== 1) return;
+    doAttrs(rootNode);
+    const it = document.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let n = it.nextNode(); n; n = it.nextNode()) n.nodeType === 3 ? doText(n) : doAttrs(n);
+  }
+  const obs = new MutationObserver(list => {
+    for (const m of list) {
+      if (m.type === "characterData") doText(m.target);
+      else if (m.type === "attributes") doAttrs(m.target);
+      else m.addedNodes.forEach(walk);
+    }
+  });
+
+  function syncButtons() {
+    document.documentElement.lang = lang === "en" ? "en" : "pt-BR";
+    document.querySelectorAll("[data-lang]").forEach(b => b.classList.toggle("active", b.dataset.lang === lang));
+  }
+  function setLang(l) {
+    lang = l === "en" ? "en" : "pt";
+    try { localStorage.setItem(STORE, lang); } catch (e) { /* sem storage */ }
+    syncButtons();
+    walk(document.body);
+    root.dispatchEvent(new Event("ws-lang"));
+  }
+
+  root.WS = root.WS || {};
+  root.WS.I18n = { t: tr, get lang() { return lang; }, locale: () => (lang === "en" ? "en-US" : "pt-BR"), setLang, EN, PAT };
+  document.querySelectorAll("[data-lang]").forEach(b => (b.onclick = () => setLang(b.dataset.lang)));
+  syncButtons();
+  walk(document.body);
+  obs.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+})(window);
