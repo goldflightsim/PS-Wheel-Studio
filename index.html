@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PS Wheel Studio</title>
+<meta name="description" content="Gerador procedural de rodas para Automation / BeamNG: desenhe um raio, exporte FBX.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e9e9ec' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='2.5'/%3E%3Cpath d='M12 9.5V3M14.4 11.2l6.2-2M13.5 14l3.8 5.3M10.5 14l-3.8 5.3M9.6 11.2l-6.2-2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">PS Wheel Studio <span>v0.1</span></div>
+  <div class="group file">
+    <button id="bNew" data-icon="new" title="Começar do zero">Novo</button>
+    <button id="bOpen" data-icon="open" title="Abrir projeto .wheel.json">Abrir</button>
+    <button id="bSave" data-icon="save" title="Salvar projeto .wheel.json">Salvar</button>
+    <button id="bExport" data-icon="cube" title="Exportar OBJ (metros) para o Blender">OBJ</button>
+    <button id="bExportFbx" data-icon="export" class="accent" title="Exportar FBX (cm, Y para cima) para o Automation / Unreal">Exportar FBX</button>
+  </div>
+  <div class="group">
+    <button data-tool="select" data-icon="select" class="icon-only" title="Selecionar (V)" aria-label="Selecionar"><kbd>V</kbd></button>
+    <button data-tool="pen" data-icon="pen" class="icon-only" title="Caneta (P)" aria-label="Caneta"><kbd>P</kbd></button>
+    <button data-tool="image" data-icon="move" class="icon-only" title="Mover imagem (I)" aria-label="Mover imagem"><kbd>I</kbd></button>
+  </div>
+  <div class="group">
+    <button id="bImg" data-icon="image" title="Carregar foto de frente da roda">Foto de referência</button>
+    <button id="bImgDel" data-icon="trash" class="icon-only" title="Remover a foto" aria-label="Remover a foto"></button>
+  </div>
+  <div class="group">
+    <button id="bUndo" data-icon="undo" class="icon-only" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"></button>
+    <button id="bRedo" data-icon="redo" class="icon-only" title="Refazer (Ctrl+Y)" aria-label="Refazer"></button>
+  </div>
+  <input type="file" id="fOpen" accept=".json,application/json" hidden>
+  <input type="file" id="fImg" accept="image/*" hidden>
+</header>
+<main>
+  <section class="pane">
+    <div class="pane-title">Desenho (vista frontal) <button id="bFit" data-icon="fit" class="mini" title="Enquadrar (F)">Enquadrar <kbd>F</kbd></button></div>
+    <canvas id="c2d" tabindex="0"></canvas>
+  </section>
+  <section class="pane">
+    <div class="pane-title">3D
+      <span class="views">
+        <button class="mini" data-view="front">Frente</button>
+        <button class="mini" data-view="persp">3/4</button>
+        <button class="mini" data-view="side">Lado</button>
+        <button class="mini" data-view="back">Trás</button>
+        <i class="sep"></i>
+        <button class="mini toggle icon-only" data-icon="wire" id="bWire" title="Arame (wireframe)" aria-label="Arame"></button>
+        <button class="mini toggle icon-only" data-icon="facet" id="bFlat" title="Facetado (sem suavizar)" aria-label="Facetado"></button>
+        <button class="mini toggle icon-only" data-icon="paint" id="bPaint" title="Pintura: cores por slot (Primária claro, Secundária preto, Lip cinza, Parafusos grafite, Calota vermelho, Misc1 dourado)" aria-label="Pintura"></button>
+      </span>
+    </div>
+    <canvas id="c3d"></canvas>
+    <div id="stats"></div>
+  </section>
+  <aside id="panel"></aside>
+</main>
+<script src="js/geometry.js"></script>
+<script src="js/wheel.js"></script>
+<script src="js/sample.js"></script>
+<script src="js/meshout.js"></script>
+<script src="js/fbx.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/viewer.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
