@@ -40,8 +40,10 @@
   function kind(sh) { return sh.type === "fill" ? "fill" : sh.type === "hole" ? "hole" : (+sh.height >= 0 ? "raise" : "pocket"); }
   const layerOf = (sh) => Math.round(+sh.layer || 0);
   // contornos editáveis de uma forma: [buraco/cavidade] e, na edição avançada, [borda do chanfro]
-  function paths(sh) { return sh.adv && sh.outerNodes ? [sh.nodes, sh.outerNodes] : [sh.nodes]; }
+  // contornos editáveis: vermelho, laranja (avançada) e amarelo (sub-chanfro de furo avançado)
+  function paths(sh) { return sh.adv && sh.outerNodes ? [sh.nodes, sh.outerNodes].concat(sh.type === "hole" && sh.subNodes ? [sh.subNodes] : []) : [sh.nodes]; }
   const ADV_LINE = "#ff8a3d";
+  const SUB_LINE = "#ffd84d"; // sub-chanfro (amarelo)
 
   function Editor(canvas, app) {
     this.cv = canvas;
@@ -89,7 +91,7 @@
   // alvos do snap: pontos e contornos de todas as formas e cópias, centro da roda e furos dos parafusos.
   // Guardado enquanto as formas e o zoom não mudam.
   Editor.prototype._snapTargets = function () {
-    const st = this.app.state, p = st.params, key = JSON.stringify(st.shapes.map(s => [s.nodes, s.outerNodes])) + "|" + p.spokes + "|" + p.lugN + "|" + p.pcd + "|" + p.lugAngle + "|" + Math.round(Math.log(this.view.zoom) * 4);
+    const st = this.app.state, p = st.params, key = JSON.stringify(st.shapes.map(s => [s.nodes, s.outerNodes, s.subNodes])) + "|" + p.spokes + "|" + p.lugN + "|" + p.pcd + "|" + p.lugAngle + "|" + Math.round(Math.log(this.view.zoom) * 4);
     if (this._snapKey === key) return this._snapCache;
     const N = p.spokes, step = this.angleStep(), pts = [], edges = [];
     const samp = Math.max(0.2, 1.5 / this.view.zoom);
@@ -247,6 +249,18 @@
     circle(Math.min(p.hubR, d.rDishEnd - 5), "rgba(255,255,255,0.18)", [3, 5]);
     circle(p.pcd / 2, "rgba(255,255,255,0.15)", [2, 4]);
     if (p.boreD > 0) circle(p.boreD / 2, "rgba(255,255,255,0.5)");
+    // perfil desenhado: os degraus viram círculos e o trecho vazado aparece riscado (os raios por cima
+    // dele viram as pontes que seguram o centro)
+    const PF = p.faceProfile === "drawn" ? root.WS.Wheel.profileCurves(p).norm(p) : null;
+    if (PF) {
+      PF.segs.forEach((sg, i) => {
+        if (!sg.hole) return;
+        const c = this.toScreen(0, 0), r0 = PF.pts[i].u * d.Rface * this.view.zoom, r1 = PF.pts[i + 1].u * d.Rface * this.view.zoom;
+        ctx.beginPath(); ctx.arc(c[0], c[1], r1, 0, 2 * Math.PI); ctx.arc(c[0], c[1], r0, 0, 2 * Math.PI, true);
+        ctx.fillStyle = "rgba(255,107,91,0.16)"; ctx.fill();
+      });
+      for (let i = 1; i < PF.pts.length - 1; i++) circle(PF.pts[i].u * d.Rface, "rgba(255,190,120,0.35)", [4, 4]);
+    }
     for (let i = 0; i < p.lugN; i++) {
       const a = (p.lugAngle * Math.PI) / 180 + (2 * Math.PI * i) / p.lugN;
       const s = this.toScreen((p.pcd / 2) * Math.cos(a), (p.pcd / 2) * Math.sin(a));
@@ -255,6 +269,9 @@
       ctx.strokeStyle = p.lugCovered ? "rgba(255,255,255,0.2)" : "rgba(255,255,255,0.5)"; ctx.stroke(); ctx.setLineDash([]);
     }
     if (p.capOn && p.lugCovered) circle(root.WS.Wheel.capDiam(p) / 2, "rgba(255,110,90,0.55)", [6, 3]);
+    // "Preservar parafusos e cubo" da forma selecionada: o miolo que fica (verde tracejado)
+    const selSh = this.app.state.shapes.find(s => s.id === this.sel);
+    if (selSh && selSh.keepHub && selSh.type !== "fill") circle(root.WS.Wheel.keepHubR(p, selSh), "rgba(111,220,140,0.75)", [6, 4]);
     // linhas dos raios
     const N = p.spokes, step = this.angleStep();
     for (let k = 0; k < N; k++) {
@@ -277,6 +294,11 @@
         const op = G.samplePath(sh.outerNodes, 2 / this.view.zoom + 0.5);
         for (let k = 1; k < N; k++) this._poly(G.rotate(op, k * step), "rgba(0,0,0,0)", ADV_LINE, 0.4, 1);
         this._poly(op, "rgba(255,138,61,0.10)", bad.has(sh.id) ? "#ff2d2d" : ADV_LINE, 1, isSel ? 2 : 1.4, bad.has(sh.id) ? [5, 4] : null);
+        if (sh.type === "hole" && sh.subNodes && sh.subNodes.length >= 2) {
+          const yp = G.samplePath(sh.subNodes, 2 / this.view.zoom + 0.5);
+          for (let k = 1; k < N; k++) this._poly(G.rotate(yp, k * step), "rgba(0,0,0,0)", SUB_LINE, 0.35, 1);
+          this._poly(yp, "rgba(255,216,77,0.10)", SUB_LINE, 1, isSel ? 2 : 1.4, [7, 3]);
+        }
       }
       this._poly(pts, col.fill, bad.has(sh.id) ? "#ff2d2d" : col.line, 1, isSel ? 2 : 1.3, bad.has(sh.id) ? [5, 4] : (sh.type === "fill" ? [6, 3] : null));
       // camada diferente de 0: número perto do primeiro ponto
@@ -290,7 +312,7 @@
     for (const ol of this.app.lastOutlines || []) this._poly(ol, "rgba(0,0,0,0)", "#ffffff", 0.9, 1.2, [4, 3]);
     // pontos e alças da forma selecionada
     const sel = this.selected();
-    if (sel && this.tool !== "pen") paths(sel).forEach((pa, j) => this._handles(pa, true, j === (this.selPath || 0)));
+    if (sel && this.tool !== "pen") paths(sel).forEach((pa, j) => this._handles(pa, true, j === (this.selPath || 0), sel.type === "hole"));
     // caneta em andamento
     if (this.pen && this.pen.length) {
       ctx.beginPath();
@@ -360,7 +382,7 @@
       circle: "Círculo (O): clique no centro e arraste até o raio · depois ajuste o Ø e o centro no painel",
       calib: "Calibrar (C): clique 3 ou mais pontos na borda do aro da foto (espalhados) · arraste um ponto para corrigir · Enter aplica · Backspace desfaz · Esc cancela",
     }[this.tool];
-    const tgtHint = this.tool === "pen" && this.app.penTarget ? (this.app.penTarget.which === "outer" ? "REDESENHANDO a borda do chanfro · " : "REDESENHANDO o contorno interno · ") : "";
+    const tgtHint = this.tool === "pen" && this.app.penTarget ? (this.app.penTarget.which === "outer" ? "REDESENHANDO a borda do chanfro · " : this.app.penTarget.which === "sub" ? "DESENHANDO a rampa extra (encoste ou passe por cima do buraco) · " : "REDESENHANDO o contorno interno · ") : "";
     ctx.fillText((tgtHint ? T(tgtHint) + " " : "") + T(hint) + "   " + T("· roda = zoom · botão do meio ou Espaço+arrasto = mover vista"), 10, h - 10);
     const wm = this.toWorld(this.mouse[2] || 0, this.mouse[3] || 0);
     ctx.fillText(`x ${wm[0].toFixed(1)}  y ${wm[1].toFixed(1)} mm   r ${Math.hypot(wm[0], wm[1]).toFixed(1)} mm`, 10, h - 28); // acima da dica (o topo tem o título flutuante)
@@ -383,7 +405,7 @@
     const c = G.segmentControls(a, b).map(q => this.toScreen(q[0], q[1]));
     this.ctx.bezierCurveTo(c[1][0], c[1][1], c[2][0], c[2][1], c[3][0], c[3][1]);
   };
-  Editor.prototype._handles = function (nodes, closed, active) {
+  Editor.prototype._handles = function (nodes, closed, active, depth) {
     const ctx = this.ctx;
     nodes.forEach((n, i) => {
       const s = this.toScreen(n.x, n.y);
@@ -396,7 +418,7 @@
       }
       if (n.h != null && n.h !== "" && isFinite(+n.h)) {
         ctx.font = "11px sans-serif"; ctx.fillStyle = "#ffd84d";
-        ctx.fillText((+n.h > 0 ? "+" : "") + (+n.h) + " mm", s[0] + 7, s[1] + 14);
+        ctx.fillText(depth ? "↓" + (+n.h) + " mm" : (+n.h > 0 ? "+" : "") + (+n.h) + " mm", s[0] + 7, s[1] + 14);
       }
       ctx.fillStyle = closed && active !== false && i === this.selNode ? "#ffd84d" : "#ffffff";
       ctx.strokeStyle = "#111"; ctx.lineWidth = 1;
@@ -662,7 +684,7 @@
     if (tgt) {
       this.app.penTarget = null;
       const sh0 = this.shapes().find(s => s.id === tgt.id);
-      if (sh0) { if (tgt.which === "outer") sh0.outerNodes = nodes; else sh0.nodes = nodes; this.sel = sh0.id; }
+      if (sh0) { if (tgt.which === "outer") sh0.outerNodes = nodes; else if (tgt.which === "sub") sh0.subNodes = nodes; else sh0.nodes = nodes; this.sel = sh0.id; }
       this.app.setTool("select");
       this.app.onSelect();
       this.app.onChange(true);

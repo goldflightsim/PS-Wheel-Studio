@@ -12,6 +12,7 @@
 <header>
   <div class="brand">PS Wheel Studio <span>v0.1</span></div>
   <div class="group file">
+    <input id="hName" type="text" placeholder="Nome da roda" title="Nome da roda (vai no nome dos arquivos)" spellcheck="false">
     <button id="bNew" data-icon="new" title="Começar do zero">Novo</button>
     <button id="bOpen" data-icon="open" title="Abrir projeto .wheel.json">Abrir</button>
     <button id="bSave" data-icon="save" title="Salvar projeto .wheel.json">Salvar</button>
@@ -50,6 +51,11 @@
   </section>
   <section class="pane">
     <div class="pane-title">3D
+      <span class="views qual" title="Qualidade da malha">
+        <button class="mini" data-q="game">Jogo</button>
+        <button class="mini" data-q="medium">Média</button>
+        <button class="mini" data-q="high">Alta</button>
+      </span>
       <span class="views">
         <button class="mini" data-view="front">Frente</button>
         <button class="mini" data-view="persp">3/4</button>
@@ -75,6 +81,7 @@
 <script src="js/icons.js"></script>
 <script src="js/viewer.js"></script>
 <script src="js/editor.js"></script>
+<script src="js/profile.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

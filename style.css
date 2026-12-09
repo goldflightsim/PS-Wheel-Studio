@@ -208,3 +208,91 @@ header .group.lang button.active { color: var(--text); }
   opacity: 0; pointer-events: none; transition: opacity .12s, transform .12s; }
 .toolbar button:hover::after { opacity: 1; transform: translate(0, -50%); }
 .dim { color: var(--dim); }
+
+/* editor do perfil da face */
+.pfBox { margin: 4px 0 8px; }
+.pfMenu button { display: block; width: 100%; text-align: left; padding: 5px 9px; font-size: 12px; background: transparent; border-radius: 6px; }
+.pfMenu button:hover { background: var(--bg4); }
+.pfMenu button.on { color: #cfdcff; background: var(--accent-soft); }
+.pfSep { height: 1px; background: var(--line2); margin: 4px 2px; }
+
+/* ---------------------------------------------------------------- painel enxuto (v0.3) */
+.tabs { grid-template-columns: repeat(3, 1fr); }
+.tabs .cnt { font-size: 10.5px; color: var(--dim); margin-left: 3px; }
+.tabs button.on .cnt { color: var(--text2); }
+/* título da seção: nome, ⓘ, bolinha de "mudou do padrão" e resumo (só recolhida) */
+.sec h3 .ttl { white-space: nowrap; }
+.sec h3 .sum { display: none; margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 500; font-size: 11px; color: var(--dim); }
+.sec.folded > h3 .sum { display: inline-flex; align-items: center; gap: 3px; }
+.sec.folded > h3 .sum + ::after { margin-left: 0; }
+.sec.folded > h3::after { margin-left: 8px; }
+.sec:not(.folded) > h3 .sum { display: none; }
+.sec h3 .mod { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+.sec.folded > h3 .mod { order: 0; }
+.sw { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.15); }
+.sec h3 .sum .sw { margin: 0; }
+/* ⓘ */
+.tip { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-left: 5px; border-radius: 50%;
+  font: italic 600 9.5px Georgia, serif; color: var(--dim); background: var(--bg3); cursor: help; vertical-align: 1px; flex: none; }
+.tip:hover { color: var(--text); background: var(--bg5); }
+#tipBox { position: fixed; z-index: 50; display: none; max-width: 260px; padding: 7px 10px; border-radius: 8px; background: #e9e9ec; color: #111;
+  font-size: 11.5px; line-height: 1.45; pointer-events: none; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+/* linha com vários campos (medida, círculo) */
+.row.wide { grid-template-columns: auto 1fr; }
+.combo { display: flex; align-items: center; gap: 4px; justify-content: flex-end; }
+.combo input { width: 52px !important; text-align: center; padding: 0 4px !important; }
+.combo .unit { font-size: 11px; }
+/* campo + botão (chanfro / avançado) */
+.inbtn { display: grid; grid-template-columns: 1fr auto; gap: 4px; }
+.inbtn button { height: 28px; }
+/* ajustes ligados da forma */
+.opt { margin: 6px 0; padding: 4px 8px 2px; border-radius: 8px; background: rgba(255,255,255,0.025); border: 1px solid var(--line2); }
+.optHd { display: flex; align-items: center; justify-content: space-between; min-height: 26px; color: var(--text2); }
+.optHd > span { display: inline-flex; align-items: center; }
+.advHd { margin: 6px 0 0; padding: 4px 8px; border-radius: 8px; background: rgba(255, 138, 61, 0.07); border: 1px solid rgba(255, 138, 61, 0.2); }
+.optX { width: 22px; height: 22px; padding: 0; background: transparent; color: var(--dim); font-size: 15px; line-height: 1; }
+.optX:hover { color: var(--bad); background: rgba(255, 100, 100, 0.1); }
+.opt .row { margin: 4px 0; }
+.opt .pfBox { margin: 2px 0 6px; }
+.optAdd { position: relative; margin: 8px 0 4px; }
+.optAdd > button { width: 100%; color: var(--text2); border: 1px dashed var(--line2); background: transparent; }
+.optAdd > button:hover { color: var(--text); background: var(--bg3); }
+.optMenu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 6; background: #232327; border: 1px solid var(--line2);
+  border-radius: 8px; padding: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+.btns .btip { flex: none; display: flex; align-items: center; }
+/* pintura em duas colunas */
+.sec.grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
+.sec.grid > h3 { grid-column: 1 / -1; }
+.sec.grid.folded { display: block; }
+.sec.grid .row { grid-template-columns: 1fr; gap: 3px; margin: 3px 0; }
+.sec.grid .row label { font-size: 11px; }
+/* qualidade da malha na barra do 3D */
+.views.qual { margin-left: auto; }
+.views.qual + .views { margin-left: 0; }
+.views.qual button.on { background: var(--bg5); color: var(--text); }
+/* nome da roda no cabeçalho */
+#hName { height: 36px; flex: 0 1 170px; min-width: 80px; width: 170px; background: var(--bg3); color: var(--text); border: 1px solid transparent; border-radius: 8px; padding: 0 10px; font: 500 13px var(--font); }
+#hName:focus { outline: none; border-color: var(--accent); }
+#hName::placeholder { color: var(--dim); }
+
+/* caixa de ajustes da forma: abre no lugar, chaves liga/desliga */
+.optBox { margin: 8px 0 4px; padding: 0 8px; border: 1px dashed var(--line2); border-radius: 8px; background: rgba(0,0,0,0.18); }
+.optBox.open { border-style: solid; background: rgba(0,0,0,0.28); padding-bottom: 4px; }
+.optToggle { width: calc(100% + 16px); margin: 0 -8px; display: flex; align-items: center; justify-content: center; gap: 6px; height: 30px;
+  background: transparent; color: var(--text2); border-radius: 8px; }
+.optToggle:hover { color: var(--text); background: rgba(255,255,255,0.03); }
+.optToggle .cnt { font-size: 10.5px; padding: 0 6px; border-radius: 9px; background: var(--accent-soft); color: #a9c1ff; }
+.optToggle .chev { width: 6px; height: 6px; border-right: 1.5px solid var(--dim); border-bottom: 1.5px solid var(--dim); transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
+.optBox.open .optToggle .chev { transform: translateY(1px) rotate(-135deg); }
+.optBox .row { margin: 4px 0; }
+.optBody { margin: 0 0 6px; padding: 2px 0 2px 8px; border-left: 2px solid var(--line2); }
+.optBody .pfBox { margin: 2px 0 4px; }
+
+/* avisos com "Ignorar" */
+.warn { display: flex; align-items: flex-start; gap: 8px; }
+.warn > span { flex: 1; min-width: 0; }
+.warn .wIgn { flex: none; margin-top: -1px; padding: 2px 8px; font-size: 11px; background: rgba(255, 179, 92, 0.12); color: var(--warn); }
+.warn .wIgn:hover { background: rgba(255, 179, 92, 0.22); }
+.wShow { margin: 4px 0 0; background: transparent; color: var(--dim); }
+.wShow:hover { color: var(--text); }

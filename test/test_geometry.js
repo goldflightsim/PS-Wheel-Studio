@@ -2,6 +2,10 @@
 require("../js/geometry.js");
 require("../js/wheel.js");
 const { Wheel } = globalThis.WS;
+// o app abre em Jogo; os testes de forma medem em Alta (os casos por qualidade escolhem a deles)
+Object.assign(Wheel.DEFAULTS, Wheel.QUALITY.high, { meshQuality: "high" });
+// e o Jogo como padrão de verdade: uma roda montada só com o padrão fecha
+{ const r = Wheel.build({ meshQuality: "game", ...Wheel.QUALITY.game }, require("../js/sample.js").shapes()); const s = Wheel.stats(r.face); if (s.open || s.nonManifold) { console.log("FAIL: padrão Jogo abriu a malha"); process.exitCode = 1; } }
 const sample = require("../js/sample.js");
 
 let fails = 0;
@@ -282,6 +286,129 @@ check("peça encaixada no rebaixo", {}, [
   { id: "w", name: "janela", type: "hole", height: 0, chamfer: 2, layer: 0, nodes: [[100, 135], [130, 135], [130, 185], [100, 185]].map(([x, y]) => ({ x, y, ix: 0, iy: 0, ox: 0, oy: 0 })) },
   { id: "a", name: "aleta", type: "relief", height: 1.5, chamfer: 0, layer: 1, fit: true, nodes: [[50, 140], [110, 140], [110, 175], [50, 175]].map(([x, y]) => ({ x, y, ix: 0, iy: 0, ox: 0, oy: 0 })) },
 ]);
+// chanfro avançado com profundidade por ponto (rampa que aplana para o centro) e sub-chanfro saindo do furo
+{
+  const nd = (a, h) => a.map(([x, y], i) => ({ x, y, ix: 0, iy: 0, ox: 0, oy: 0, h: h ? h[i] : null }));
+  // sub-chanfro desenhado (contorno amarelo, subNodes): área amarelo ∩ faixa desce tan(ângulo) × distância até a linha
+  const win = (h, Y) => Object.assign({ id: "s", name: "janela rampa", type: "hole", adv: true, chamferDepth: 6,
+    nodes: nd([[-14, 95], [14, 95], [24, 180], [-24, 180]], h), outerNodes: nd([[-34, 78], [34, 78], [52, 200], [-52, 200]]) }, Y ? { subNodes: nd(Y) } : {});
+  const DH = [1, 1, 10, 10], U = [[-26, 86], [26, 86], [26, 125], [-26, 125]];
+  const base = check("chanfro avançado: profundidade por ponto", {}, [win(DH)]);
+  const subR = check("chanfro avançado: profundidade por ponto + sub-chanfro desenhado", {}, [win(DH, U)]);
+  if (!(subR.face.tris.length > base.face.tris.length)) { fails++; console.log("FAIL: o sub-chanfro deveria dividir a faixa na linha amarela"); }
+  if (subR.warnings.some(w => /Rampa extra/.test(w.text))) { fails++; console.log("FAIL: o sub-chanfro deveria caber", subR.warnings.map(w => w.text)); }
+  // borda do furo perto do centro (y = 95), no meio do trecho dentro do amarelo: desce ~4 mm (padrão) a mais
+  const rim = (res) => { const P = res.face.pos, m = new Map();
+    for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i + 1] - 95) < 0.01 && Math.abs(P[i]) < 6) { const k = P[i].toFixed(2); m.set(k, Math.max(m.has(k) ? m.get(k) : -1e9, P[i + 2])); }
+    return m; };
+  const m0 = rim(base), m1 = rim(subR), ks = [...m0.keys()].filter(k => m1.has(k)), want = 4;
+  if (!ks.length || ks.some(k => { const d = m0.get(k) - m1.get(k); return d < 0.9 * want || d > want + 0.05; })) { fails++; console.log("FAIL: na borda perto do centro o sub-chanfro deveria descer " + want.toFixed(2) + " mm a mais", ks.map(k => (m0.get(k) - m1.get(k)).toFixed(2))); }
+  check("sub-chanfro: faixa comprida que só encosta na ponta do furo", {}, [win(DH, [[-6, 100], [6, 100], [8, 80], [-8, 80]])]);
+  check("sub-chanfro só de um lado do furo", {}, [win(DH, [[10, 105], [30, 105], [34, 150], [14, 150]])]);
+  check("sub-chanfro em volta do furo todo (linha fechada)", {}, [win(null, [[-30, 84], [30, 84], [46, 192], [-46, 192]])]);
+  const outY = check("sub-chanfro passando do laranja (recusado com aviso)", {}, [win(DH, [[-40, 70], [40, 70], [40, 120], [-40, 120]])]);
+  if (!outY.warnings.some(w => /Rampa extra.*laranja/.test(w.text))) { fails++; console.log("FAIL: deveria avisar que o amarelo passa do laranja"); }
+  const farY = check("sub-chanfro longe do furo (recusado com aviso)", {}, [win(DH, [[30, 100], [33, 100], [33, 110]])]);
+  if (!farY.warnings.some(w => /Rampa extra.*encostar/.test(w.text))) { fails++; console.log("FAIL: deveria avisar que o amarelo não encosta no furo"); }
+  check("profundidade por ponto + sub-chanfro, qualidade game", Wheel.QUALITY.game, [win(DH, U)]);
+  // forma avançada passando da borda da face: é cortada na borda (antes era ignorada)
+  for (const [label, yIn] of [["só o laranja passa", 222], ["laranja e vermelho passam", 240]]) {
+    const edge = { id: "e", name: "na borda", type: "hole", adv: true, chamferDepth: 4, nodes: nd([[-12, 190], [12, 190], [16, yIn], [-16, yIn]]), outerNodes: nd([[-24, 178], [24, 178], [34, 250], [-34, 250]]) };
+    const re = check(`forma avançada passando da borda (${label})`, {}, [edge]);
+    if (re.warnings.some(w => /ignorada/.test(w.text)) || !re.warnings.some(w => /cortada na borda/.test(w.text))) { fails++; console.log("FAIL: deveria cortar na borda, não ignorar", re.warnings.map(w => w.text)); }
+  }
+  const rel = { id: "r", name: "relevo rampa", type: "relief", height: -6, adv: true, nodes: nd([[-14, 95], [14, 95], [24, 180], [-24, 180]], [-1, -1, -8, -8]), outerNodes: nd([[-30, 80], [30, 80], [48, 198], [-48, 198]]) };
+  check("rebaixo avançado com altura por ponto", {}, [rel]);
+}
+// perfil desenhado da face: degraus, curva e anel vazado que os raios atravessam
+{
+  const nd = (arr) => arr.map(([x, y]) => ({ x, y, ix: 0, iy: 0, ox: 0, oy: 0 }));
+  const spoke = { id: "sp", name: "Raio", type: "relief", height: 6, chamfer: 1.5, nodes: nd([[-6, 110], [6, 110], [16, 224], [-16, 224]]) };
+  const prof = { pts: [{ u: 0, z: -6 }, { u: 0.22, z: -6 }, { u: 0.26, z: 1 }, { u: 0.58, z: -2 }, { u: 0.62, z: 0 }, { u: 1, z: 0 }],
+    segs: [{ b: 0, paint: 4 }, { b: 0, paint: 1 }, { b: -1.5, paint: 1 }, { b: 0, paint: "hole" }, { b: 0, paint: "auto" }] };
+  for (const q of ["game", "medium", "high"]) {
+    const res = check(`perfil desenhado com anel vazado e raios (${q})`, Object.assign({ spokes: 10, faceProfile: "drawn", profile: prof }, Wheel.QUALITY[q]), [spoke]);
+    if (res.warnings.some(w => /Buraco do perfil/.test(w.text))) { fails++; console.log("FAIL: os raios atravessam o anel, não deveria avisar"); }
+    // a quina do degrau fica numa linha da malha: há vértices da frente em cima do círculo, na altura do perfil
+    const f = res.face, d = res.dims, rr = 0.26 * d.Rface, fz = Wheel._fns(res.params).dishZ;
+    let on = 0, bad = 0;
+    for (let i = 0; i < f.pos.length; i += 3) {
+      const r = Math.hypot(f.pos[i], f.pos[i + 1]);
+      if (Math.abs(r - rr) < 1e-3 && Math.abs(f.pos[i + 2] - fz(r)) < 0.05) on++;
+    }
+    if (on < 24) { fails++; console.log(`FAIL: a quina do perfil deveria virar um círculo de vértices (achei ${on})`); }
+    // pintura por trecho: o fundo do copo vai para o slot 4
+    if (!f.mat.some(v => v === 4)) { fails++; console.log("FAIL: trecho pintado de CenterCap não apareceu"); }
+  }
+  // raio com altura medida a partir da borda: o topo não tem o degrau do perfil (sobre o anel e o disco o topo
+  // fica na concavidade automática + altura)
+  {
+    const res = check("perfil + raio com altura a partir da borda", { spokes: 10, faceProfile: "drawn", profile: prof }, [Object.assign({}, spoke, { fromEdge: true })]);
+    const f = res.face, base = Wheel._fns(res.params).dishBase, top = [];
+    for (let i = 0; i < f.pos.length; i += 3) { const x = f.pos[i], y = f.pos[i + 1], r = Math.hypot(x, y); if (Math.abs(x) < 2 && y > 130 && y < 150) top.push(f.pos[i + 2] - base(r)); }
+    const hi = Math.max(...top);
+    if (!(Math.abs(hi - 6) < 0.05)) { fails++; console.log("FAIL: topo do raio deveria ficar 6 mm acima da concavidade automática sobre o anel", hi); }
+  }
+  // perfil próprio da peça: a ponta de dentro desce 5 mm e o meio é uma quina
+  {
+    const spP = Object.assign({}, spoke, { fromEdge: true, profOn: true, profile: { pts: [{ u: 0, z: -5 }, { u: 0.35, z: 0 }, { u: 1, z: 0 }], segs: [{ b: 1.5 }, { b: -2 }] } });
+    for (const q of ["game", "high"]) {
+      const res = check(`raio com perfil próprio (${q})`, Object.assign({ spokes: 10, faceProfile: "drawn", profile: prof }, Wheel.QUALITY[q]), [spP]);
+      const f = res.face, base = Wheel._fns(res.params).dishBase, rg = Wheel.shapeRange(res.params, spP);
+      // vértices do topo (bem dentro da peça) perto da ponta de dentro: altura = 6 + perfil naquele raio
+      const SP = Wheel.shapeProfileOf(spP), ev = Wheel.profileCurves(res.params).eval;
+      let worst = 0, n = 0;
+      for (let i = 0; i < f.pos.length; i += 3) {
+        const x = f.pos[i], y = f.pos[i + 1], r = Math.hypot(x, y);
+        if (y < 0 || Math.abs(x) > 6 + (y - 110) * (10 / 114) - 1.4 || r < rg[0] + 3 || r > rg[0] + 60) continue;
+        const want = 6 + ev(SP, (r - rg[0]) / (rg[1] - rg[0]))[0], got = f.pos[i + 2] - base(r);
+        if (got < want - 3) continue; // ponto da parede / da face
+        n++; worst = Math.max(worst, Math.abs(got - want));
+      }
+      if (!n || worst > 0.15) { fails++; console.log("FAIL: o topo do raio deveria seguir o perfil próprio", n, worst); }
+    }
+  }
+  // altura 0 + perfil próprio: o topo tem que ter altura própria (antes virava "só divide a área" e serrilhava)
+  {
+    const z0 = Object.assign({}, spoke, { height: 0, fromEdge: true, profOn: true, profile: { pts: [{ u: 0, z: 0 }, { u: 1, z: 0 }], segs: [{ b: 10, m: 0.3 }] } });
+    const res = check("raio com altura 0 e perfil próprio", { spokes: 10, faceProfile: "drawn", profile: prof }, [z0]);
+    const base = Wheel._fns(res.params).dishBase, f = res.face;
+    let hi = -Infinity;
+    for (let i = 0; i < f.pos.length; i += 3) { const x = f.pos[i], y = f.pos[i + 1]; if (Math.abs(x) < 3 && y > 150 && y < 180) hi = Math.max(hi, f.pos[i + 2] - base(Math.hypot(x, y))); }
+    if (!(hi > 4)) { fails++; console.log("FAIL: com altura 0 o perfil próprio deveria levantar o topo do raio", hi); }
+  }
+  // perfil fundo demais: a frente para 2 mm acima do fundo (antes atravessava o fundo e engolia a calota)
+  {
+    const deep = { pts: [{ u: 0, z: -95 }, { u: 0.3, z: -40 }, { u: 1, z: 0 }], segs: [{ b: 0 }, { b: 0 }] };
+    const res = check("perfil passando do fundo", { spokes: 10, faceProfile: "drawn", profile: deep }, []);
+    const F = Wheel._fns(res.params);
+    let bad = 0; for (let r = 0; r < 200; r += 2) if (F.dishZ(r) < F.zBack(r) + 1.99) bad++;
+    if (bad) { fails++; console.log("FAIL: frente abaixo do fundo + 2 mm em", bad, "raios"); }
+    if (!res.warnings.some((w) => /passa do fundo/.test(w.text))) { fails++; console.log("FAIL: faltou o aviso do perfil passando do fundo"); }
+  }
+  // "Preservar parafusos e cubo": recorte centrado que pega quase a roda inteira
+  {
+    const n = (x, y) => ({ x, y, ix: 0, iy: 0, ox: 0, oy: 0 });
+    const ring = Array.from({ length: 32 }, (_, i) => n(225 * Math.cos(i * Math.PI / 16), 225 * Math.sin(i * Math.PI / 16)));
+    const sp = { id: "sp", name: "Raio", type: "relief", height: 3, chamfer: 1.5, layer: 1, nodes: [n(14, -55), n(-14, -55), n(-18, -228), n(18, -228)] };
+    for (const q of ["game", "high"]) {
+      const P = Object.assign({ spokes: 5, meshQuality: q }, Wheel.QUALITY[q]);
+      const a = check(`preservar cubo: furo grande + raios (${q})`, P, [{ id: "h", name: "Recorte", type: "hole", chamfer: 2, keepHub: true, nodes: ring }, sp]);
+      if (a.warnings.some(w => /ignorad/.test(w.text))) { fails++; console.log("FAIL: preservar cubo com raios não deveria ignorar nada"); }
+      // sem raios: o furo vale assim mesmo, com o miolo solto (ilha), e avisa
+      const lone = check(`preservar cubo: furo sem raios, miolo solto (${q})`, P, [{ id: "h", name: "Recorte", type: "hole", chamfer: 2, keepHub: true, nodes: ring }]);
+      if (!lone.warnings.some(w => /centro ficou solto/.test(w.text)) || lone.warnings.some(w => /ignorad/.test(w.text))) { fails++; console.log("FAIL: furo com miolo solto deveria valer e avisar"); }
+      check(`preservar cubo: miolo solto com rebaixo dentro (${q})`, P, [{ id: "h", name: "Recorte", type: "hole", chamfer: 2, keepHub: true, keepR: 90, nodes: ring },
+        { id: "pk", name: "Rebaixo", type: "relief", height: -2, chamfer: 1, nodes: [{ x: 33, y: -4, ix: 0, iy: 0, ox: 0, oy: 0 }, { x: 43, y: -4, ix: 0, iy: 0, ox: 0, oy: 0 }, { x: 43, y: 4, ix: 0, iy: 0, ox: 0, oy: 0 }, { x: 33, y: 4, ix: 0, iy: 0, ox: 0, oy: 0 }] }]);
+      check(`preservar cubo: rebaixo quase inteiro (${q})`, P, [{ id: "h", name: "Rebaixo", type: "relief", height: -6, chamfer: 2, keepHub: true, keepR: 100, nodes: ring }]);
+    }
+  }
+  const lone = check("perfil com anel vazado e nenhum raio (fecha com aviso)", { faceProfile: "drawn", profile: prof }, []);
+  if (!lone.warnings.some(w => /Buraco do perfil/.test(w.text))) { fails++; console.log("FAIL: sem raios o anel soltaria o centro: deveria avisar"); }
+  // perfil plano = a mesma face do automático
+  const a = Wheel.build({}, sample.shapes()), b = Wheel.build({ faceProfile: "drawn", profile: { pts: [{ u: 0, z: 0 }, { u: 1, z: 0 }], segs: [{ b: 0, paint: "auto" }] } }, sample.shapes());
+  if (a.face.tris.length !== b.face.tris.length) { fails++; console.log("FAIL: perfil plano deveria dar a mesma face do automático", a.face.tris.length, b.face.tris.length); }
+}
 // raio mínimo nas pontas: quadrado 10 mm com raio 3 perde 4·(9 − 9π/4) ≈ 7,7 mm² (menos a corda dos arcos)
 {
   const G = globalThis.WS.G;

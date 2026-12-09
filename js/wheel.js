@@ -15,9 +15,9 @@
     autoDish: true, dish: 30, dishCurve: 1.6, hubR: 72,
     boreD: 57.1, lugN: 5, pcd: 112, lugD: 15, lugChamfer: 2, lugAngle: 90,
     flangeH: 17.5, lipW: 8, wall: 4.5, wellDepth: 17, wellPos: 0.25, faceRecess: 5,
-    barrelSegs: 120, sampleStep: 4, maxEdge: 30, curveTol: 4, circleSegs: 32, meshQuality: "high",
+    barrelSegs: 56, sampleStep: 18, maxEdge: 90, curveTol: 15, circleSegs: 12, meshQuality: "game", // padrão: Jogo (low poly)
     // desvio máximo (mm) entre a curva da caneta e os segmentos: arcos pequenos ficam com poucos pontos
-    curveErr: 0.05,
+    curveErr: 0.3,
     cornerR: 5, // mm: raio mínimo das pontas do contorno vermelho (chanfro avançado); 0 = desliga
     // parafusos e calota (vão juntos no export; slot Bolts e slot CenterCap)
     boltOn: true, boltHex: 17, boltHeadH: 10, boltDepth: 5,
@@ -27,6 +27,11 @@
     paintClNut: 3, paintClRing: 4, paintClEmblem: 3,
     // slots de pintura: 0 primária, 1 secundária, 2 lip, 3 misc
     paintFace: 0, paintWalls: 1, paintWindows: 1, paintBack: 1, paintEdge: 2, paintBarrel: 1,
+    // formato da face: "auto" = concavidade automática | "drawn" = perfil desenhado (corte do centro até a borda).
+    // profile = { pts: [{ u, z }], segs: [{ b, paint }] }: u = raio / raio da face (0..1), z = mm somados à
+    // concavidade automática (o último ponto fica em 0: a borda encaixa no aro); b = curvatura do trecho (mm no
+    // meio); paint = "auto" | slot 0..5 | "hole" (anel vazado; as formas que cruzam o anel viram pontes)
+    faceProfile: "auto", profile: null,
   };
   // presets de malha (o painel aplica os valores; "custom" deixa como está)
   const QUALITY = {
@@ -56,12 +61,81 @@
     return { R, W, c, Rf, A, flush, Rface, zEdge, zCenter, zMount, D, rDishEnd };
   }
 
+  // perfil desenhado normalizado: pontos em u crescente (0 no centro, 1 na borda, z da borda = 0), um trecho
+  // a menos que os pontos; trecho vazado fica reto
+  function profileOf(p) {
+    if (p.faceProfile !== "drawn" || !p.profile || !Array.isArray(p.profile.pts) || p.profile.pts.length < 2) return null;
+    const pts = p.profile.pts.map(q => ({ u: Math.max(0, Math.min(1, +q.u || 0)), z: +q.z || 0 })).sort((a, b) => a.u - b.u);
+    pts[0].u = 0; pts[pts.length - 1].u = 1; pts[pts.length - 1].z = 0;
+    const segs = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const sg = (p.profile.segs && p.profile.segs[i]) || {};
+      const hole = sg.paint === "hole";
+      segs.push({ b: hole ? 0 : +sg.b || 0, m: pkOf(sg), paint: hole ? "hole" : slotOf(sg.paint), hole });
+    }
+    return { pts, segs };
+  }
+  // posição do pico da curva no trecho (0,1..0,9; 0,5 = no meio, a curva de antes)
+  function pkOf(sg) { const m = sg && sg.m != null && isFinite(+sg.m) ? +sg.m : 0.5; return Math.max(0.1, Math.min(0.9, m)); }
+  // valor e derivada (por u) do perfil. Trecho curvo = Bézier quadrática com o ponto de controle na posição m do
+  // trecho, 2·b acima da reta: com m = 0,5 é a parábola de flecha b no meio; m move o pico para os lados.
+  function profileEval(P, u) {
+    const { pts, segs } = P;
+    let i = 0;
+    while (i < pts.length - 2 && u > pts[i + 1].u) i++;
+    const a = pts[i], b = pts[i + 1], du = Math.max(1e-6, b.u - a.u), s = Math.max(0, Math.min(1, (u - a.u) / du)), k = segs[i].b;
+    if (!k) return [a.z + (b.z - a.z) * s, (b.z - a.z) / du, i];
+    const m = segs[i].m == null ? 0.5 : segs[i].m, A = 1 - 2 * m;
+    const t = Math.abs(A) < 1e-9 ? s : (-2 * m + Math.sqrt(Math.max(0, 4 * m * m + 4 * A * s))) / (2 * A);
+    const zc = a.z + (b.z - a.z) * m + 2 * k;
+    const z = (1 - t) * (1 - t) * a.z + 2 * t * (1 - t) * zc + t * t * b.z;
+    const dz = 2 * (1 - t) * (zc - a.z) + 2 * t * (b.z - zc), ds = 2 * ((1 - t) * m + t * (1 - m));
+    return [z, dz / ds / du, i];
+  }
+
+  // perfil próprio de uma peça (relevo): u vai do ponto da peça mais perto do centro (0) ao mais longe (1);
+  // z = mm somados à altura do topo; sem pintura nem buraco, e as duas pontas livres
+  function shapeProfileOf(sh) {
+    if (!sh || !sh.profOn || !sh.profile || !Array.isArray(sh.profile.pts) || sh.profile.pts.length < 2) return null;
+    const pts = sh.profile.pts.map(q => ({ u: Math.max(0, Math.min(1, +q.u || 0)), z: +q.z || 0 })).sort((a, b) => a.u - b.u);
+    pts[0].u = 0; pts[pts.length - 1].u = 1;
+    const segs = pts.slice(1).map((q, i) => { const sg = (sh.profile.segs && sh.profile.segs[i]) || {}; return { b: +sg.b || 0, m: pkOf(sg), paint: null, hole: false }; });
+    return { pts, segs };
+  }
+  // faixa de raios da peça (a mesma em todas as cópias): no relevo avançado, a do contorno laranja
+  function shapeRange(p, sh) {
+    const nodes = sh.adv && sh.outerNodes && sh.outerNodes.length >= 3 ? sh.outerNodes : sh.nodes;
+    if (!nodes || nodes.length < 2) return null;
+    const P = G.samplePath(nodes, Math.min(4, p.sampleStep), Math.min(4, p.curveTol), null, 0.05);
+    let lo = Infinity, hi = 0;
+    for (const q of P) { const rr = Math.hypot(q[0], q[1]); lo = Math.min(lo, rr); hi = Math.max(hi, rr); }
+    // peça desenhada além da borda é cortada na borda: a ponta de fora do perfil é onde ela termina de verdade
+    const d = dims(p), lim = d.Rface - p.edgeChamfer - 0.5;
+    hi = Math.min(hi, lim);
+    return hi - lo > 0.5 ? [lo, hi] : null;
+  }
+
+  // raio do miolo preservado ("Preservar parafusos e cubo"): o digitado, ou furação + folga (furo: + chanfro)
+  function keepHubR(p, sh) {
+    const gap = Math.max(0, sh.lugGap == null ? 4 : +sh.lugGap) + (sh.type === "hole" ? Math.max(0, +sh.chamfer || 0) : 0);
+    const auto = Math.max(p.lugN > 0 ? p.pcd / 2 + p.lugD / 2 : 0, p.boreD / 2 + 2) + gap;
+    return +sh.keepR > 0 ? Math.max(+sh.keepR, p.boreD / 2 + 2) : auto;
+  }
+  const PROF_MIN = 2; // mm: espessura mínima da face com o perfil desenhado
   function makeFns(p, d) {
     const rHub = Math.min(p.hubR, d.rDishEnd - 5);
-    const dishZ = (r) => {
-      const u = Math.min(1, Math.max(0, (r - rHub) / (d.rDishEnd - rHub)));
+    const span = d.rDishEnd - rHub;
+    const dishBase = (r) => {
+      const u = Math.min(1, Math.max(0, (r - rHub) / span));
       const f = 1 - Math.pow(u, p.dishCurve);
       return d.zEdge - d.D * f * f; // ao quadrado: inclinação zero nas duas pontas (sem quina no cubo nem na borda)
+    };
+    // derivada exata (por r): a normal da face não pode vir de diferença finita perto das quinas do perfil
+    dishBase.d = (r) => {
+      const u = (r - rHub) / span;
+      if (u <= 0 || u >= 1) return 0;
+      const f = 1 - Math.pow(u, p.dishCurve);
+      return (2 * d.D * f * p.dishCurve * Math.pow(u, p.dishCurve - 1)) / span;
     };
     const thick = (r) => {
       if (!d.flush) return p.faceThick;
@@ -71,8 +145,38 @@
       const t = (r - r0) / 25;
       return p.faceThick + (d.c - p.faceThick) * t;
     };
-    const zBack = (r) => dishZ(r) - thick(r);
-    return { dishZ, zBack };
+    thick.d = (r) => (d.flush && r > d.R - 25 && r < d.R ? (d.c - p.faceThick) / 25 : 0);
+    const zBack = (r) => dishBase(r) - thick(r);
+    const prof = profileOf(p);
+    // perfil desenhado: soma à concavidade só na frente (o fundo, que encosta no cubo, não muda). A frente
+    // nunca passa de PROF_MIN mm acima do fundo: abaixo disso a peça ficaria do avesso (espessura negativa)
+    const raw = (r) => dishBase(r) + profileEval(prof, Math.min(1, r / d.Rface))[0];
+    const rawD = (r) => dishBase.d(r) + (r < d.Rface ? profileEval(prof, r / d.Rface)[1] / d.Rface : 0);
+    const floorZ = (r) => zBack(r) + PROF_MIN;
+    const dishZ = prof ? (r) => Math.max(raw(r), floorZ(r)) : dishBase;
+    dishZ.d = prof ? (r) => (raw(r) >= floorZ(r) ? rawD(r) : dishBase.d(r) - thick.d(r)) : dishBase.d;
+    dishZ.prof = prof;
+    if (prof) {
+      // onde o limite entra e sai (viram quinas na malha) e os trechos limitados (para o aviso)
+      const lim = d.Rface - p.edgeChamfer, roots = [], spans = [];
+      const f = (r) => raw(r) - floorZ(r);
+      let r0 = 0, f0 = f(0), start = f0 < 0 ? 0 : null;
+      for (let rr = 0.5; rr <= lim + 1e-9; rr += 0.5) {
+        const f1 = f(rr);
+        if ((f0 < 0) !== (f1 < 0)) {
+          let a = r0, b = rr;
+          for (let k = 0; k < 40; k++) { const m = (a + b) / 2; if ((f(m) < 0) === (f0 < 0)) a = m; else b = m; }
+          const x = (a + b) / 2; roots.push(x);
+          if (f1 < 0) start = x; else { spans.push([start, x]); start = null; }
+        }
+        r0 = rr; f0 = f1;
+      }
+      if (start != null) spans.push([start, lim]);
+      // trecho vazado não tem face: limite ali não conta no aviso
+      const inHole = (rr) => { const i = profileEval(prof, Math.min(1, rr / d.Rface))[2]; return prof.segs[i].hole; };
+      dishZ.clampR = roots; dishZ.clampSpans = spans.filter(([a, b]) => b - a >= 3 && !inHole((a + b) / 2)); // fiapos (< 3 mm) não viram aviso
+    }
+    return { dishZ, zBack, dishBase, thick };
   }
 
   // ---------------------------------------------------------------- alturas (número ou campo)
@@ -136,6 +240,55 @@
     const f = mkH((q) => ev(q)[0], (q) => { const e = ev(q); return [e[1], e[2]]; });
     f.dist = true;
     return f;
+  }
+
+  // Valor que muda ao longo de um contorno fechado P (V[i] em cada ponto, linear em cada trecho),
+  // espalhado pela faixa: média dos trechos com peso 1/d⁴ (no contorno vale exatamente o valor dele;
+  // longe, é uma média lisa dos trechos mais perto). Gradiente numérico.
+  function contourField(P, V) {
+    const n = P.length, S = [];
+    for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1]; S.push([a[0], a[1], dx, dy, dx * dx + dy * dy, V[i], V[(i + 1) % n]]); }
+    const f = (q) => {
+      let sw = 0, sv = 0;
+      for (const [ax, ay, dx, dy, l2, va, vb] of S) {
+        let t = l2 > 0 ? ((q[0] - ax) * dx + (q[1] - ay) * dy) / l2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const ex = ax + dx * t - q[0], ey = ay + dy * t - q[1], d2 = ex * ex + ey * ey, v = va + (vb - va) * t;
+        if (d2 < 1e-12) return v;
+        const w = 1 / (d2 * d2);
+        sw += w; sv += w * v;
+      }
+      return sv / sw;
+    };
+    return mkH(f, (q) => { const e = 0.02; return [(f([q[0] + e, q[1]]) - f([q[0] - e, q[1]])) / (2 * e), (f([q[0], q[1] + e]) - f([q[0], q[1] - e])) / (2 * e)]; });
+  }
+  // distância até o contorno P (fora dele), com o gradiente (direção para longe do ponto mais perto)
+  function distGrad(P) {
+    const n = P.length, S = [];
+    for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1]; S.push([a[0], a[1], dx, dy, dx * dx + dy * dy]); }
+    return (q) => {
+      let bd = Infinity, bx = 0, by = 0;
+      for (const [ax, ay, dx, dy, l2] of S) {
+        let t = l2 > 0 ? ((q[0] - ax) * dx + (q[1] - ay) * dy) / l2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const x = ax + dx * t, y = ay + dy * t, d = (q[0] - x) ** 2 + (q[1] - y) ** 2;
+        if (d < bd) { bd = d; bx = x; by = y; }
+      }
+      const d = Math.sqrt(bd);
+      return d > 1e-9 ? [d, (q[0] - bx) / d, (q[1] - by) / d] : [0, 0, 0];
+    };
+  }
+  // valor .h de um contorno amostrado no ponto mais perto dele (pontos novos de um arredondamento)
+  function valOnPoly(P, q, def) {
+    let bd = Infinity, bv = def;
+    for (let i = 0, n = P.length; i < n; i++) {
+      const a = P[i], b = P[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+      let t = l2 > 0 ? ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const d = (a[0] + dx * t - q[0]) ** 2 + (a[1] + dy * t - q[1]) ** 2;
+      if (d < bd) { bd = d; const va = a.h != null ? a.h : def, vb = b.h != null ? b.h : def; bv = va + (vb - va) * t; }
+    }
+    return bv;
   }
 
   function heightField(loops, maxEdge) {
@@ -218,9 +371,30 @@
     // campo pela distância aos dois contornos (o harmônico tinha inclinação infinita nas pontas)
     const bandField = (O, I) => distField(O, I);
     const advItems = (sh, nm) => {
-      let inner = G.ccw(G.samplePath(sh.nodes, p.sampleStep, p.curveTol, null, +p.curveErr || 0));
-      const outer = G.ccw(G.samplePath(sh.outerNodes, p.sampleStep, p.curveTol, null, +p.curveErr || 0));
+      // profundidade (furo) / altura (relevo) por ponto do contorno vermelho: n.h; vazio = a da forma
+      const hasH = (n) => n.h != null && n.h !== "" && isFinite(+n.h);
+      const isHole = sh.type === "hole";
+      const depth0 = Math.max(0, sh.chamferDepth == null ? (+sh.chamfer || 3) : +sh.chamferDepth);
+      const base0 = isHole ? depth0 : +sh.height || 0;
+      const varH = sh.nodes.some(hasH) && !(sh.type === "relief" && sh.flat);
+      const nv = (k) => { const n = sh.nodes[k % sh.nodes.length]; return hasH(n) ? +n.h : base0; };
+      let inner = G.ccw(G.samplePath(sh.nodes, p.sampleStep, p.curveTol, varH ? (i, f) => nv(i) + (nv(i + 1) - nv(i)) * f : null, +p.curveErr || 0));
+      const raw = inner;
+      let outer = G.ccw(G.samplePath(sh.outerNodes, p.sampleStep, p.curveTol, null, +p.curveErr || 0));
       if (inner.length < 3 || outer.length < 3) return;
+      // passou da borda da face: corta na borda (o laranja no limite; o vermelho um pouco antes, para a
+      // faixa não sumir ali)
+      const clipTo = (P, R) => {
+        if (!P.some(q => Math.hypot(q[0], q[1]) > R)) return P;
+        const rs = G.regions(G.boolean("inter", [P], [G.circle(0, 0, R, Math.max(cs * 3, Math.ceil((2 * Math.PI * R) / Math.max(2, p.sampleStep * 1.5))))]));
+        if (rs.length !== 1) return null;
+        rs[0].outer.clipped = true;
+        return G.ccw(rs[0].outer);
+      };
+      const o2 = clipTo(outer, lim), i2 = o2 && clipTo(inner, lim - 1.5);
+      if (!o2 || !i2) { warnings.push({ id: sh.id, text: `"${nm}" passa da borda da face e o corte na borda a dividiria em pedaços: ignorada.` }); return; }
+      if (o2 !== outer || i2 !== inner) warnings.push({ id: sh.id, soft: true, text: `"${nm}" passava da borda da face: foi cortada na borda.` });
+      outer = o2; inner = i2;
       // raio mínimo nas pontas do contorno vermelho: a janela, a parede e a faixa do chanfro arredondam
       // juntas (sem isso a faixa em volta de uma ponta viva vira um cone com brilho em linha)
       if (+p.cornerR > 0) {
@@ -232,15 +406,48 @@
         warnings.push({ id: sh.id, text: `"${nm}": o contorno do chanfro precisa envolver o contorno do buraco sem encostar: ignorada.` }); return;
       }
       if (sh.join || sh.avoidLugs) warnings.push({ id: sh.id, soft: true, text: `"${nm}": unir e contornar parafusos não valem na edição avançada (desenhe o contorno já desviando).` });
-      const depth = Math.max(0, sh.chamferDepth == null ? (+sh.chamfer || 3) : +sh.chamferDepth);
+      const depth = depth0;
       const H = +sh.height || 0;
+      const maxD = Math.max(0, p.faceThick - 2);
+      // valores por ponto do contorno final (o arredondamento cria pontos novos: pega o do contorno amostrado)
+      const vals = varH ? inner.map(q => { const v = q.h != null ? q.h : valOnPoly(raw, q, base0); return isHole ? Math.max(0, Math.min(maxD, v)) : v; }) : null;
+      // sub-chanfro (só furo): contorno amarelo desenhado (subNodes) que encosta/passa por cima do furo.
+      // Na área amarelo ∩ faixa, a superfície desce da linha amarela até o furo num ângulo fixo a mais
+      // que a rampa; a quina fica sobre a linha desenhada.
+      // a linha amarela vira a quina da rampa extra: pontos a cada sampleStep/3 no máximo (Jogo 6 mm, Alta 2 mm);
+      // com os pontos grossos de antes a quina e a rampa ficavam tortas, e 2 mm em tudo pesava demais
+      const yStep = Math.max(2, p.sampleStep / 3);
+      const densY = (P) => { const out = []; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / yStep)); for (let j = 0; j < k; j++) out.push([a[0] + ((b[0] - a[0]) * j) / k, a[1] + ((b[1] - a[1]) * j) / k]); } return out; };
+      const subY = isHole && sh.subNodes && sh.subNodes.length >= 3 ? densY(G.ccw(G.samplePath(sh.subNodes, p.sampleStep, p.curveTol, null, +p.curveErr || 0))) : null;
+      if (subY && G.selfIntersects(subY)) { warnings.push({ id: sh.id, soft: true, text: `Rampa extra de "${nm}": o contorno amarelo cruza a si mesmo; ficou sem a rampa.` }); }
+      const subOk = subY && subY.length >= 3 && !G.selfIntersects(subY);
+      // versão fina da linha amarela só para medir a distância (a da malha é grossa no Jogo: sem ela a
+      // superfície ganha dobrinhas em cada ponto da linha)
+      const subYf = subOk ? G.ccw(G.samplePath(sh.subNodes, 0.5, 2, null, 0.01)) : null;
+      // quanto a rampa do sub-chanfro desce a mais que o chanfro na borda do furo (mm), sem passar da espessura
+      const subD = Math.max(0, Math.min(sh.subDepth == null || sh.subDepth === "" ? 4 : +sh.subDepth || 0, p.faceThick - 2 - (vals ? Math.max(...vals) : depth)));
       for (let k = 0; k < N; k++) {
         const a = (2 * Math.PI * k) / N;
         const it = { src: sh, type: sh.type, height: H, chamfer: 0, adv: true, depth, poly: G.rotate(outer, a), inner: G.rotate(inner, a) };
         // t = 0 no contorno do chanfro, 1 no contorno interno (e dentro dele), interpolação harmônica no meio:
         // a superfície do chanfro. Formas filhas podem ficar em cima dela (acompanham a inclinação).
         it.T = bandField(it.poly, it.inner);
-        if (sh.type === "relief") it.heightF = mkH((q) => H * it.T(q), (q) => { const g = it.T.grad(q); return [H * g[0], H * g[1]]; });
+        if (vals) {
+          it.innerVals = vals;
+          const CF = contourField(it.inner, vals);
+          if (isHole) it.chF = CF;
+          else {
+            // relevo: dentro do vermelho o topo é a rampa entre os pontos; na faixa, o valor do contorno mais perto
+            const HI = heightField(it.inner.map((q, i) => Object.assign([q[0], q[1]], { h: vals[i] })), Math.max(2, Math.min(6, p.maxEdge / 6)));
+            const bI = bbox(it.inner), inI = (q) => q[0] >= bI[0] && q[0] <= bI[2] && q[1] >= bI[1] && q[1] <= bI[3] && G.pointInPoly(q, it.inner);
+            it.HF = mkH((q) => (inI(q) ? HI(q) : CF(q)), (q) => (inI(q) ? HI.grad(q) : CF.grad(q)));
+          }
+        }
+        if (subOk) it.sub = { Y: G.rotate(subY, a), Yf: G.rotate(subYf, a), D: subD };
+        if (sh.type === "relief") {
+          const HF = it.HF || H;
+          it.heightF = mkH((q) => hv(HF, q) * it.T(q), (q) => { const g = it.T.grad(q), h = hv(HF, q), gh = hg(HF, q), t = it.T(q); return [h * g[0] + t * gh[0], h * g[1] + t * gh[1]]; });
+        }
         items.push(it);
       }
     };
@@ -293,6 +500,16 @@
         regions = regions.flatMap(r => G.regions(G.boolean("diff", [r.outer], bosses.concat(r.holes.map(h => h.slice().reverse())).map(G.ccw))));
         modified = true;
       }
+      // 2b) preservar parafusos e cubo: as cópias viram uma peça só (um recorte centrado se sobrepõe às próprias
+      // cópias) e o miolo (cubo + furação + folga) é tirado. Um furo assim vira um anel: os raios numa camada
+      // acima o atravessam e seguram o centro, como no buraco do perfil.
+      if (sh.keepHub && sh.type !== "fill") {
+        const kr = keepHubR(p, sh);
+        const keep = G.circle(0, 0, kr, Math.max(cs * 3, Math.ceil((2 * Math.PI * kr) / Math.max(2, p.sampleStep * 1.5))));
+        const U = G.regions(G.boolean("union", regions.map(r => G.ccw(r.outer.slice()))));
+        regions = U.flatMap(r => G.regions(G.boolean("diff", [r.outer], [keep].concat(r.holes.map(h => G.ccw(h.slice()))))));
+        modified = true;
+      }
       // 3) o que passa da borda da face é cortado na borda
       let clipped = false;
       regions = regions.flatMap(r => {
@@ -303,6 +520,18 @@
       if (clipped) { modified = true; warnings.push({ id: sh.id, soft: true, text: `"${nm}" passava da borda da face: foi cortada na borda.` }); }
       entries.push({ sh, nm, regions, heightF, modified, layer: Math.round(+sh.layer || 0), chamfer: Math.max(0, +sh.chamfer || 0) });
     }
+    // trecho vazado do perfil desenhado: um anel de furo na camada mais baixa de todas. As formas por cima
+    // (raios) recortam o anel com a folga de sempre, então elas atravessam o vão e seguram o centro.
+    const prof = fns.dishZ.prof;
+    if (prof) prof.segs.forEach((sg, i) => {
+      if (!sg.hole) return;
+      const r0 = prof.pts[i].u * d.Rface, r1 = Math.min(prof.pts[i + 1].u * d.Rface, lim - 0.5);
+      if (r1 - r0 < 0.5) return;
+      const nC = (R) => Math.max(cs * 3, Math.ceil((2 * Math.PI * R) / Math.max(2, p.sampleStep * 1.5)));
+      const sh = { id: "profhole" + i, name: "Buraco do perfil", type: "hole", chamfer: 0, nodes: [] };
+      const holes = r0 > 0.5 ? [G.circle(0, 0, r0, nC(r0)).slice().reverse()] : [];
+      entries.push({ sh, nm: sh.name, regions: [{ outer: G.circle(0, 0, r1, nC(r1)), holes }], heightF: null, modified: false, layer: -1e9, chamfer: 0, profHole: true });
+    });
     // "Encaixar na forma de baixo": o relevo/rebaixo de baixo cresce e engole a peça (união, sem folga).
     // A peça vira filha dele, um pouco recuada (0,3 mm + chanfro) da borda nova; nessa faixa a forma de
     // baixo fica na altura do topo da peça, então a parede dela desce direto até a peça (ver level()).
@@ -423,13 +652,31 @@
       }
     }
     for (const e of entries) {
+      if (!e.profHole) continue;
+      // nenhuma forma atravessou o anel (ou só em parte): o centro ficaria solto
+      if (e.regions.some(r => r.holes.length || G.pointInPoly([0, 0], r.outer))) {
+        warnings.push({ id: "profile", text: "Buraco do perfil: desenhe raios (relevos) atravessando o anel para segurar o centro; por enquanto ele ficou fechado." });
+        e.regions = [];
+      }
+    }
+    for (const e of entries) {
       if (e.sh.type === "fill") continue;
       const { sh, nm, regions, heightF } = e;
       const base = { src: sh, type: sh.type, height: +sh.height || 0, heightF, chamfer: e.chamfer, modified: e.modified };
       for (const r of regions) {
         if (Math.abs(G.signedArea(r.outer)) < 1) continue;
-        if (sh.type !== "relief" && (r.holes.length || G.pointInPoly([0, 0], r.outer))) {
+        // "Preservar parafusos e cubo": o furo pode virar um anel com o miolo solto dentro (uma ilha de face,
+        // com chanfro, parede e fundo próprios). O aviso diz que faltam raios; dá para ignorar.
+        const island = sh.type === "hole" && sh.keepHub && r.holes.length && r.holes.some(h => G.pointInPoly([0, 0], h));
+        if (sh.type !== "relief" && !island && (r.holes.length || G.pointInPoly([0, 0], r.outer))) {
           warnings.push({ id: sh.id, text: `"${nm}": esse furo separaria o centro da roda do resto: ignorado.` });
+          continue;
+        }
+        if (island) {
+          warnings.push({ id: sh.id, soft: true, text: `"${nm}": o centro ficou solto (o recorte dá a volta no cubo). Desenhe raios (relevos) numa camada acima atravessando ele para segurar o centro.` });
+          items.push(Object.assign({}, base, { poly: r.outer }));
+          for (const h of r.holes) items.push({ src: { id: sh.id, name: nm, paintWalls: sh.paintWalls, paintInside: sh.paintInside }, type: "relief", height: 0, chamfer: e.chamfer,
+            island: true, poly: G.ccw(h.slice()), modified: true });
           continue;
         }
         items.push(Object.assign({}, base, { poly: r.outer, fitPieces: e.fit || null, fitBack: e.fitBack || 0, fitBase: !!r.fitted }));
@@ -509,6 +756,21 @@
       }
     }
     seatLugs(p, ok, lim, cs, bandField, warnings);
+    // furo avançado: quanto a faixa desce em cada ponto (rampa × profundidade, que pode mudar ao longo do
+    // contorno vermelho), e o sub-chanfro, que vence onde for mais fundo
+    const subWarned = new Set();
+    for (const it of ok) {
+      if (it.type !== "hole" || !it.adv) continue;
+      it.sp = null;
+      if (it.sub) {
+        const sp = drawnSplit(it, ok.filter(l => l.bandOf === it));
+        if (sp.fail) {
+          const why = { touch: "o contorno amarelo precisa encostar ou passar por cima do furo (vermelho)", orange: "o contorno amarelo passa do contorno laranja (onde o chanfro começa)", lug: "um parafuso fica dentro da rampa" }[sp.fail];
+          if (!subWarned.has(it.src.id)) subWarned.add(it.src.id), warnings.push({ id: it.src.id, soft: true, text: `Rampa extra de "${it.src.name || it.src.id}": ${why}; ficou sem a rampa.` });
+        } else it.sp = sp;
+      }
+      it.dF = holeDepthF(it);
+    }
     // dentro de um relevo avançado, a forma filha fica toda no topo ou toda na faixa do chanfro
     // (na faixa ela acompanha a inclinação do chanfro); cruzar o contorno interno não é suportado
     for (const it of ok) {
@@ -525,7 +787,7 @@
     // (não acompanha a concavidade nem a inclinação do que está embaixo), na altura do ponto mais alto
     // de baixo + altura (relevo) ou do mais baixo + altura (rebaixo); rampa fica relativa a esse plano.
     const DZ = (q) => fns.dishZ(Math.hypot(q[0], q[1]));
-    const DZg = (q) => { const e = 0.05; return [(DZ([q[0] + e, q[1]]) - DZ([q[0] - e, q[1]])) / (2 * e), (DZ([q[0], q[1] + e]) - DZ([q[0], q[1] - e])) / (2 * e)]; };
+    const DZg = (q) => { const rr = Math.hypot(q[0], q[1]); if (rr < 1e-9) return [0, 0]; const k = fns.dishZ.d(rr) / rr; return [k * q[0], k * q[1]]; };
     // relevo afundado (topo abaixo da face) que recorta uma janela (ex.: aleta cinza grudada no raio):
     // - do lado da janela, a faixa entre os dois (folga + chanfro da janela) fica na altura do topo do relevo:
     //   a peça continua plana até a borda e cai na janela só com o chanfro da janela;
@@ -595,6 +857,10 @@
     ok.hFace = hFace;
     for (const it of ok) if (it.type === "relief" && dipFns.has(it)) it.dip = dipFns.get(it);
     const memo = new Map();
+    // o que o perfil desenhado soma à concavidade (para quem mede a altura a partir da borda)
+    // (a diferença real entre a frente e a concavidade: perfil e, onde ele passaria do fundo, o limite)
+    const noProf = prof ? mkH((q) => { const rr = Math.hypot(q[0], q[1]); return fns.dishZ(rr) - fns.dishBase(rr); },
+      (q) => { const rr = Math.hypot(q[0], q[1]); if (rr < 1e-9) return [0, 0]; const k = (fns.dishZ.d(rr) - fns.dishBase.d(rr)) / rr; return [k * q[0], k * q[1]]; }) : null;
     // nível de baixo de uma forma: o do pai mais o desnível em volta das peças dentro dele
     const under = (it) => (it.parent ? hAdd(level(it.parent), dipOf(it.parent)) : hFace);
     const level = (it) => {
@@ -608,7 +874,10 @@
         // esse tanto. No chanfro avançado o deslocamento cresce junto com a faixa (0 na borda laranja).
         const off = it.type === "relief" && it.src && it.src.flatBase ? +it.src.flatBaseH || 0 : 0;
         let o = own(it);
-        if (off && it.adv && it.T) { const T = it.T, Ht = it.height + off; o = mkH((q) => Ht * T(q), (q) => { const g = T.grad(q); return [Ht * g[0], Ht * g[1]]; }); }
+        if (off && it.adv && it.T) {
+          const T = it.T, HF = it.HF || it.height;
+          o = mkH((q) => (hv(HF, q) + off) * T(q), (q) => { const g = T.grad(q), h = hv(HF, q) + off, gh = hg(HF, q), t = T(q); return [h * g[0] + t * gh[0], h * g[1] + t * gh[1]]; });
+        }
         else if (off && it.heightF) { const hf = it.heightF; o = mkH((q) => hf(q) + off, (q) => hf.grad(q)); }
         else if (off) o = it.height + off;
         if (it.fitBase && it.parent) { level(it.parent); v = hAdd(it.parent._base != null ? it.parent._base : level(it.parent), o); } // peça encaixada: mede do nível normal da forma de baixo
@@ -648,6 +917,26 @@
           v = mkH((q) => z0 + (hh ? hh(q) : H) - DZ(q), (q) => { const g = DZg(q), e = hh ? hh.grad(q) : [0, 0]; return [e[0] - g[0], e[1] - g[1]]; });
         }
       }
+      // perfil próprio da peça: soma ao topo pelo raio (no relevo avançado, junto com a faixa: × T)
+      if (!flat && it.type === "relief" && it.src && it.src.profOn && !it.isVoid) {
+        const SP = shapeProfileOf(it.src), rg = SP && shapeRange(p, it.src);
+        if (SP && rg) {
+          const [r0, r1] = rg, L = r1 - r0;
+          const hp = mkH((q) => profileEval(SP, Math.max(0, Math.min(1, (Math.hypot(q[0], q[1]) - r0) / L)))[0],
+            (q) => { const rr = Math.hypot(q[0], q[1]), u = (rr - r0) / L; if (rr < 1e-9 || u <= 0 || u >= 1) return [0, 0]; const k = profileEval(SP, u)[1] / L / rr; return [k * q[0], k * q[1]]; });
+          it.spProf = { SP, r0, r1 };
+          v = hAdd(v, it.adv && it.T ? mkH((q) => hp(q) * it.T(q), (q) => { const t = it.T(q), g = it.T.grad(q), h = hp(q), gh = hp.grad(q); return [gh[0] * t + h * g[0], gh[1] * t + h * g[1]]; }) : hp);
+        }
+      }
+      // "Altura medida a partir da borda" (só com o perfil desenhado): o topo tira o perfil e fica só sobre a
+      // concavidade automática, liso por cima dos degraus e do anel vazado. No relevo avançado a faixa vai
+      // da face (t = 0) até esse topo (t = 1). Uma vez só na cadeia (filhas de um relevo assim já herdam).
+      if (prof && !flat && it.type === "relief" && it.src && it.src.fromEdge) {
+        let a = it.parent, inherited = false;
+        while (a) { if (a.src && a.src.fromEdge) inherited = true; a = a.parent; }
+        if (!inherited) it.noProf = true;
+        if (!inherited) v = hAdd(v, it.adv && it.T ? mkH((q) => -noProf(q) * it.T(q), (q) => { const t = it.T(q), g = it.T.grad(q), n = noProf(q), gn = noProf.grad(q); return [-(gn[0] * t + n * g[0]), -(gn[1] * t + n * g[1])]; }) : hNeg(noProf));
+      }
       memo.set(it, v);
       return v;
     };
@@ -659,15 +948,281 @@
     // parafuso na faixa do chanfro de um furo: a boca do furo de parafuso acompanha a rampa do chanfro
     for (const l of ok) {
       if (!l.bandOf) continue;
-      const b = l.bandOf, base = b.hParent, T = b.T, ch = b.ch;
-      l.hParent = l.hSelf = mkH((q) => hv(base, q) - ch * T(q), (q) => { const g = hg(base, q), t = T.grad(q); return [g[0] - ch * t[0], g[1] - ch * t[1]]; });
+      const b = l.bandOf, base = b.hParent, dF = b.dF;
+      l.hParent = l.hSelf = mkH((q) => hv(base, q) - dF(q), (q) => { const g = hg(base, q), t = dF.grad(q); return [g[0] - t[0], g[1] - t[1]]; });
     }
     return ok;
   }
 
+  // profundidade da faixa de um furo avançado em q (mm abaixo do nível de onde a faixa sai):
+  // rampa (profundidade no contorno vermelho × T) ou o sub-chanfro, o que for mais fundo
+  function bandDepthF(it) {
+    const D = it.chF || (it.chBand != null ? it.chBand : it.ch);
+    return mkH((q) => hv(D, q) * it.T(q), (q) => { const g = it.T.grad(q), d = hv(D, q), gd = hg(D, q), t = it.T(q); return [d * g[0] + t * gd[0], d * g[1] + t * gd[1]]; });
+  }
+  // distância até uma linha aberta (polyline), com gradiente
+  function polylineDist(P, closed) {
+    const S = [];
+    for (let i = 0; i + (closed ? 0 : 1) < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], dx = b[0] - a[0], dy = b[1] - a[1]; S.push([a[0], a[1], dx, dy, dx * dx + dy * dy]); }
+    return (q) => {
+      let bd = Infinity, bx = 0, by = 0;
+      for (const [ax, ay, dx, dy, l2] of S) {
+        let t = l2 > 0 ? ((q[0] - ax) * dx + (q[1] - ay) * dy) / l2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const x = ax + dx * t, y = ay + dy * t, d = (q[0] - x) ** 2 + (q[1] - y) ** 2;
+        if (d < bd) { bd = d; bx = x; by = y; }
+      }
+      const d = Math.sqrt(bd);
+      return d > 1e-9 ? [d, (q[0] - bx) / d, (q[1] - by) / d] : [0, 0, 0];
+    };
+  }
+  function holeDepthF(it) {
+    const B = bandDepthF(it), sp = it.sp;
+    if (!sp) return B;
+    return mkH((q) => (sp.inA(q) ? sp.Sf(q) : B(q)), (q) => (sp.inA(q) ? sp.Sf.grad(q) : B.grad(q)));
+  }
+
+  // Sub-chanfro desenhado (contorno amarelo Y): a área dele é Y ∩ faixa (entre o laranja e o vermelho).
+  // Lá a profundidade é a da rampa + tan(ângulo) × distância até a linha amarela: zero na linha (a quina,
+  // onde a superfície dobra) e crescendo até a borda do furo. Onde a linha amarela cruza o vermelho, as
+  // duas superfícies se encontram com a mesma altura. Devolve o contorno vermelho com os cruzamentos (L),
+  // os trechos (runs: cin/ws/cout = índices em L, crease = pontos da linha amarela entre eles) ou a linha
+  // fechada (closed), ou { fail: motivo }.
+  function drawnSplit(it, lugK) {
+    const I = it.inner, n = I.length, Y = it.sub.Y, my = Y.length, O = it.poly, D = it.sub.D;
+    const B = bandDepthF(it);
+    // A rampa: desce D a mais que o chanfro na borda do furo e sobe em linha reta até zero no ponto da área
+    // mais longe do furo (Lm). Nos lados ela sobe até a linha amarela num bisel de largura wB: a "dobra" (F)
+    // é uma linha a wB da quina, para dentro, e vira aresta da malha (o bisel e o fundo são duas áreas que
+    // dividem os pontos da dobra). Assim as duas dobras (na linha amarela e no pé do bisel) ficam vivas e
+    // limpas sem precisar de malha fina. Se a dobra não couber, os lados viram uma curva lisa (sem F).
+    const dI = polylineDist(I, true), wB = Math.max(1, Math.min(4, D * 0.6));
+    // Lm número: rampa pela distância até o furo (linha amarela fechada em volta dele).
+    // Lm = { u, s0, s1 }: rampa PLANA ao longo da direção u (do furo para o ponto mais longe da área): D em
+    // s0 (o ponto do furo mais para trás) e zero em s1 (a ponta mais longe). Assim ela desce ao longo da
+    // área, reta, e não de lado para a borda do furo.
+    const rampR = (Lm) => typeof Lm === "number" ? {
+      v: (q) => D * Math.max(0, 1 - dI(q)[0] / Lm),
+      g: (q) => { const e = dI(q); return e[0] < Lm ? [(-D / Lm) * e[1], (-D / Lm) * e[2]] : [0, 0]; } } : {
+      v: (q) => { const t = (q[0] * Lm.u[0] + q[1] * Lm.u[1] - Lm.s0) / (Lm.s1 - Lm.s0); return D * Math.max(0, Math.min(1, 1 - t)); },
+      g: (q) => { const t = (q[0] * Lm.u[0] + q[1] * Lm.u[1] - Lm.s0) / (Lm.s1 - Lm.s0), k = -D / (Lm.s1 - Lm.s0); return t > 0 && t < 1 ? [k * Lm.u[0], k * Lm.u[1]] : [0, 0]; } };
+    // plano da rampa de um trecho: u do meio do trecho do furo até o ponto da linha amarela mais longe do furo
+    const planeOf = (red, line) => {
+      const acc = [0]; for (let i = 1; i < red.length; i++) acc.push(acc[i - 1] + Math.hypot(red[i][0] - red[i - 1][0], red[i][1] - red[i - 1][1]));
+      const h = acc[acc.length - 1] / 2; let k = 0; while (k < red.length - 1 && acc[k + 1] < h) k++;
+      const f = acc[k + 1] > acc[k] ? (h - acc[k]) / (acc[k + 1] - acc[k]) : 0, mid = [red[k][0] + (red[Math.min(k + 1, red.length - 1)][0] - red[k][0]) * f, red[k][1] + (red[Math.min(k + 1, red.length - 1)][1] - red[k][1]) * f];
+      let far = line[0], fd = -1; for (const q of line) { const d = dI(q)[0]; if (d > fd) { fd = d; far = q; } }
+      let ux = far[0] - mid[0], uy = far[1] - mid[1]; const l = Math.hypot(ux, uy);
+      if (l < 1e-6) return null; ux /= l; uy /= l;
+      const pr = (q) => q[0] * ux + q[1] * uy, s0 = Math.min(...red.map(pr)), s1 = Math.max(...line.map(pr));
+      return s1 - s0 > 1 ? { u: [ux, uy], s0, s1 } : null;
+    };
+    // com dobra: no fundo vale a rampa; no bisel, a rampa × dY / (dY + dF) (0 na quina, 1 na dobra)
+    // force: "floor" / "bevel" obriga a fórmula de um lado (a malha de cada área usa a sua; nos pontos da
+    // dobra, que as duas dividem, cada uma pega a própria inclinação e a dobra fica viva)
+    let force = null;
+    const foldRamp = (dY, F, closedF, inFloor0, Lm) => {
+      const R = rampR(Lm), dF = polylineDist(F, closedF), inFloor = (q) => (force ? force === "floor" : inFloor0(q));
+      return {
+        ex: (q) => { if (inFloor(q)) return R.v(q); const a = dY(q)[0], b = dF(q)[0]; return a + b > 1e-9 ? (R.v(q) * a) / (a + b) : 0; },
+        gr: (q) => {
+          if (inFloor(q)) return R.g(q);
+          const y = dY(q), f = dF(q), a = y[0], b = f[0], s2 = (a + b) * (a + b);
+          if (s2 < 1e-12) return R.g(q);
+          // perto da quina a direção da distância até ela não é confiável (o ponto da malha fica um fio de um lado
+          // ou do outro da linha fina, e em cima dela é zero): no bisel as duas direções são opostas, então usa a
+          // da linha mais longe (bisel serrilhado antes disso)
+          let ya = [y[1], y[2]], fb = [f[1], f[2]];
+          if (b > a) ya = [-fb[0], -fb[1]]; else fb = [-ya[0], -ya[1]];
+          const t = a / (a + b), v = R.v(q), g = R.g(q), tx = (b * ya[0] - a * fb[0]) / s2, ty = (b * ya[1] - a * fb[1]) / s2;
+          return [t * g[0] + v * tx, t * g[1] + v * ty];
+        } };
+    };
+    // sem dobra: lados em curva s(x) = 1 − (1 − x)², x = dY / wB
+    const smoothRamp = (dY, Lm) => {
+      const R = rampR(Lm);
+      return {
+        ex: (q) => { const x = Math.min(1, dY(q)[0] / wB); return R.v(q) * (1 - (1 - x) * (1 - x)); },
+        gr: (q) => { const y = dY(q), x = Math.min(1, y[0] / wB), sx = 1 - (1 - x) * (1 - x), ds = x < 1 ? (2 * (1 - x)) / wB : 0, v = R.v(q), g = R.g(q);
+          return [g[0] * sx + v * ds * y[1], g[1] * sx + v * ds * y[2]]; } };
+    };
+    // linha da dobra: cada ponto da quina andando wB para dentro (numa linha aberta, estreita até zero nas
+    // pontas, onde a quina encontra o furo). null se não couber.
+    const foldOf = (P, closedP, inside, step) => {
+      const m = P.length, acc = [0];
+      for (let i = 1; i < m; i++) acc.push(acc[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+      const U = acc[m - 1], dP = polylineDist(P, closedP), F = [];
+      for (let i = 0; i < m; i++) {
+        if (!closedP && (i === 0 || i === m - 1)) continue;
+        const a = P[closedP ? (i - 1 + m) % m : i - 1], b = P[closedP ? (i + 1) % m : i + 1];
+        let tx = b[0] - a[0], ty = b[1] - a[1]; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+        const w = closedP ? wB : wB * Math.min(1, acc[i] / (1.5 * wB), (U - acc[i]) / (1.5 * wB));
+        if (w < 0.05) continue;
+        let nx = -ty, ny = tx;
+        if (!inside([P[i][0] + nx * Math.min(0.3, w / 2), P[i][1] + ny * Math.min(0.3, w / 2)])) { nx = -nx; ny = -ny; }
+        const f = [P[i][0] + nx * w, P[i][1] + ny * w];
+        if (!inside(f) || dP(f)[0] < 0.6 * w) { if (closedP) return null; continue; }
+        if (!F.length || Math.hypot(f[0] - F[F.length - 1][0], f[1] - F[F.length - 1][1]) >= step) F.push(f);
+      }
+      if (!closedP) {
+        // perto dos cruzamentos a dobra pode cortar a ponta do furo: apara as pontas dela até não cortar
+        const cut = (k) => G.polysCross([F[k], F[k + 1]], I);
+        let lo = 0, hi = F.length - 1;
+        for (let k = 0; k < F.length - 1; k++) if (cut(k)) { if (k < F.length / 2) lo = Math.max(lo, k + 1); else hi = Math.min(hi, k); }
+        F.splice(hi + 1); F.splice(0, lo);
+      }
+      return F.length >= (closedP ? 3 : 2) ? F : null;
+    };
+    // perto de onde a linha amarela cruza o furo a rampa some aos poucos (raio Rx), em curva smoothstep
+    const taperX = (rp, cps) => {
+      const Rr = Math.max(2.5 * wB, 1.5 * D);
+      const dc = (q) => { let bd = Infinity, bx = 0, by = 0; for (const c of cps) { const d = Math.hypot(q[0] - c[0], q[1] - c[1]); if (d < bd) { bd = d; bx = c[0]; by = c[1]; } } return bd > 1e-9 ? [bd, (q[0] - bx) / bd, (q[1] - by) / bd] : [0, 0, 0]; };
+      const f = (q) => { const d = dc(q), x = Math.min(1, d[0] / Rr); return [x * x * (3 - 2 * x), x < 1 ? (6 * x * (1 - x)) / Rr : 0, d]; }; // smoothstep
+      return {
+        ex: (q) => rp.ex(q) * f(q)[0],
+        gr: (q) => { const [t, dt, d] = f(q), g = rp.gr(q), e = rp.ex(q); return [g[0] * t + e * dt * d[1], g[1] * t + e * dt * d[2]]; } };
+    };
+    const sideFns = (Sf) => (mode) => mkH((q) => { force = mode; const v = Sf(q); force = null; return v; }, (q) => { force = mode; const g = Sf.grad(q); force = null; return g; });
+    const surf = (pk) => mkH((q) => B(q) + pk(q).ex(q), (q) => { const g = B.grad(q), e = pk(q).gr(q); return [g[0] + e[0], g[1] + e[1]]; });
+    const far = (P) => Math.max(1, ...P.map(q => dI(q)[0]));
+    const ySp = (() => { let t = 0; for (let i = 0; i < my; i++) t += Math.hypot(Y[(i + 1) % my][0] - Y[i][0], Y[(i + 1) % my][1] - Y[i][1]); return Math.max(0.8, t / my); })(); // a dobra segue o espaçamento da linha amarela
+    const lugOut = (l) => l.outline || l.poly;
+    const segX = (a, b, c, d) => {
+      const den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
+      if (Math.abs(den) < 1e-12) return null;
+      const s = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den, u = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den;
+      return s > 1e-9 && s < 1 - 1e-9 && u >= 0 && u < 1 ? [s, u] : null;
+    };
+    const X = [];
+    for (let i = 0; i < n; i++) for (let j = 0; j < my; j++) {
+      const r = segX(I[i], I[(i + 1) % n], Y[j], Y[(j + 1) % my]);
+      if (r) X.push({ i, s: r[0], j, v: r[1], pt: [I[i][0] + (I[(i + 1) % n][0] - I[i][0]) * r[0], I[i][1] + (I[(i + 1) % n][1] - I[i][1]) * r[0]] });
+    }
+    const yInside = (q) => G.pointInPoly(q, O);
+    if (!X.length) {
+      if (!G.pointInPoly(I[0], Y)) return { fail: "touch" };
+      if (G.polysCross(Y, O) || !G.pointInPoly(Y[0], O)) return { fail: "orange" };
+      for (const l of lugK) if (G.polysCross(lugOut(l), Y) || G.pointInPoly(l.center || lugOut(l)[0], Y)) return { fail: "lug" };
+      const inY = (q) => G.pointInPoly(q, Y);
+      const dY = polylineDist(it.sub.Yf, true), Lm = far(it.sub.Yf);
+      let F = foldOf(it.sub.Yf, true, (q) => inY(q) && !G.pointInPoly(q, I), ySp);
+      if (F && (G.selfIntersects(F) || G.polysCross(F, I))) F = null;
+      const rp = F ? foldRamp(dY, F, true, (q) => G.pointInPoly(q, F), Lm) : smoothRamp(dY, Lm);
+      const Sf = surf(() => rp), side = sideFns(Sf);
+      return { L: I, closed: Y, Sf, B, inA: inY, aPts: new Set(I), F, SfF: side("floor"), SfBv: side("bevel") };
+    }
+    if (X.length % 2) return { fail: "touch" };
+    // contorno vermelho com os cruzamentos
+    const L = [], kind = [], xAt = new Map();
+    // perto dos cruzamentos o furo ganha pontos a cada wB (no trecho do cruzamento e nos vizinhos): a borda
+    // de cima da parede desce aos poucos da altura do chanfro até a da rampa, sem degrau
+    const Rx = Math.max(2.5 * wB, 1.5 * D); // raio em que a rampa some perto dos cruzamentos
+    const segD = (i, c) => { const a = I[i], b = I[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy; let t = l2 > 0 ? ((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(c[0] - a[0] - dx * t, c[1] - a[1] - dy * t); };
+    const nearX = new Set(); for (let i = 0; i < n; i++) if (X.some(x => segD(i, x.pt) < Rx)) nearX.add(i);
+    const st = Math.max(0.5, wB);
+    for (let i = 0; i < n; i++) {
+      L.push(I[i]); kind.push(G.pointInPoly(I[i], Y) ? "w" : "n");
+      const a = I[i], b = I[(i + 1) % n], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const ev = X.filter(x => x.i === i).map(x => ({ s: x.s, x }));
+      const ks = nearX.has(i) ? Math.floor(len / st) : 0;
+      for (let k = 1; k <= ks; k++) { const t = k / (ks + 1); if (ev.every(e => !e.x || Math.abs(e.s - t) * len > 0.15)) ev.push({ s: t }); }
+      for (const e of ev.sort((u, v) => u.s - v.s)) {
+        if (e.x) { xAt.set(L.length, e.x); L.push(e.x.pt); kind.push("c"); continue; }
+        const q = [a[0] + (b[0] - a[0]) * e.s, a[1] + (b[1] - a[1]) * e.s];
+        L.push(q); kind.push(G.pointInPoly(q, Y) ? "w" : "n");
+      }
+    }
+    const m = L.length, start = kind.indexOf("n");
+    if (start < 0) return { fail: "touch" };
+    const runs = [];
+    for (let q = 0; q < m; q++) {
+      const i = (start + q) % m;
+      if (kind[i] === "w") return { fail: "touch" }; // ponto dentro do amarelo sem cruzamento antes (não deveria acontecer)
+      if (kind[i] !== "c") continue;
+      const run = { cin: i, ws: [] };
+      let j = (i + 1) % m, steps = 1;
+      while (kind[j] === "w") { run.ws.push(j); j = (j + 1) % m; steps++; }
+      if (kind[j] !== "c") return { fail: "touch" };
+      run.cout = j;
+      runs.push(run);
+      q += steps;
+    }
+    // linha amarela de cin até cout pelo lado de fora do vermelho
+    const pos = (x) => x.j + x.v;
+    for (const run of runs) {
+      const a = xAt.get(run.cin), b = xAt.get(run.cout);
+      // vértices do amarelo entre os dois cruzamentos, andando para frente (dir 1) ou para trás (-1)
+      const walk = (dir) => {
+        const md = (x) => (((dir > 0 ? x - pos(a) : pos(a) - x) % my) + my) % my, end = md(pos(b));
+        const vs = [];
+        for (let j = 0; j < my; j++) { const t = md(j); if (t > 1e-9 && t < end - 1e-9) vs.push([t, j]); }
+        return vs.sort((x, y) => x[0] - y[0]).map(x => Y[x[1]]);
+      };
+      // caminho dos dois lados; vale o que fica fora do vermelho
+      let best = null;
+      for (const dir of [1, -1]) {
+        const path = walk(dir), mid = path.length ? [(a.pt[0] + path[0][0]) / 2, (a.pt[1] + path[0][1]) / 2] : [(a.pt[0] + b.pt[0]) / 2, (a.pt[1] + b.pt[1]) / 2];
+        if (!G.pointInPoly(mid, I) && path.every(q => !G.pointInPoly(q, I))) { best = path; break; }
+      }
+      if (!best || !best.length) return { fail: "touch" };
+      if (best.some(q => !yInside(q)) || G.polysCross([a.pt].concat(best, [b.pt]), O)) return { fail: "orange" };
+      run.crease = best;
+      run.A = [L[run.cin]].concat(run.ws.map(w => L[w]), [L[run.cout]], best.slice().reverse());
+      if (G.selfIntersects(run.A)) return { fail: "touch" };
+      run.line = [a.pt].concat(best, [b.pt]);
+    }
+    const hb = [];
+    for (let q = 0; q < m; q++) {
+      const i = (start + q) % m, run = runs.find(x => x.cin === i);
+      if (run) { hb.push(L[run.cin], ...run.crease, L[run.cout]); q += run.ws.length + 1; } else hb.push(L[i]);
+    }
+    if (G.selfIntersects(hb)) return { fail: "touch" };
+    for (const l of lugK) if (runs.some(x => G.polysCross(lugOut(l), x.A) || G.pointInPoly(lugOut(l)[0], x.A))) return { fail: "lug" };
+    // trechos da linha fina fora do vermelho; cada trecho de quina usa o trecho fino mais perto dele
+    // (medir na linha grossa da malha deixava uma dobrinha em cada ponto)
+    const Yf = it.sub.Yf, chains = [];
+    { const outI = Yf.map(q => !G.pointInPoly(q, I)), s0 = outI.indexOf(false);
+      if (s0 >= 0) { let cur = null; for (let c = 1; c <= Yf.length; c++) { const i = (s0 + c) % Yf.length; if (outI[i]) (cur = cur || []).push(Yf[i]); else if (cur) { chains.push(cur); cur = null; } } } }
+    const mid = (P) => P[Math.floor(P.length / 2)];
+    const rps = runs.map(r => { const c = mid(r.line); let best = null, bd = Infinity;
+      for (const ch of chains) { const d = Math.min(...ch.map(q => (q[0] - c[0]) ** 2 + (q[1] - c[1]) ** 2)); if (d < bd) { bd = d; best = ch; } }
+      const line = best ? [r.line[0]].concat(best, [r.line[r.line.length - 1]]) : r.line;
+      // área que se estende para longe do furo (a ponta mais longe bem mais longe que o normal da linha): rampa
+      // plana ao longo dela; área que contorna o furo (largura parecida em toda a volta): pela distância ao furo
+      const dl = line.map(q => dI(q)[0]).sort((a, b) => a - b), med = dl[Math.floor(dl.length / 2)];
+      const dY = polylineDist(line, false), Lm = (far(line) > 1.8 * Math.max(0.5, med) && planeOf([L[r.cin]].concat(r.ws.map(w => L[w]), [L[r.cout]]), line)) || far(line);
+      let F = foldOf(line, false, (q) => G.pointInPoly(q, r.A) && !G.pointInPoly(q, I), ySp);
+      if (F) {
+        const red = [L[r.cin]].concat(r.ws.map(w => L[w]), [L[r.cout]]);
+        const bad = (F) => { const fl = red.concat(F.slice().reverse()), bv = [L[r.cin]].concat(F, [L[r.cout]], r.crease.slice().reverse());
+          return G.selfIntersects(fl) || G.selfIntersects(bv) || F.some((q, k) => k > 0 && G.polysCross([F[k - 1], q], I)); };
+        // perto dos cruzamentos a dobra pode ficar torta contra o furo: apara as pontas dela, uma de cada vez
+        // (a que resolver ou a do lado que ainda cruza), antes de desistir da dobra
+        for (let k = 0; F && bad(F) && k < 60; k++) {
+          if (F.length < 4) { F = null; break; }
+          const a = F.slice(1), b = F.slice(0, -1);
+          F = !bad(a) ? a : !bad(b) ? b : k % 2 ? a : b;
+        }
+        if (F && bad(F)) F = null;
+        if (F) { r.floor = red.concat(F.slice().reverse()); r.bevel = [L[r.cin]].concat(F, [L[r.cout]], r.crease.slice().reverse()); }
+      }
+      r.F = F;
+      const fl = r.floor;
+      return taperX(F ? foldRamp(dY, F, false, (q) => dI(q)[0] < 1e-6 || G.pointInPoly(q, fl), Lm) : smoothRamp(dY, Lm), [L[r.cin], L[r.cout]]); }); // ponto na borda do furo = fundo
+    const which = (q) => { for (let r = 0; r < runs.length; r++) if (G.pointInPoly(q, runs[r].A)) return r; return -1; };
+    const pick = (q) => { const w = which(q); return rps[w < 0 ? 0 : w]; };
+    const Sf = surf(pick), side = sideFns(Sf);
+    const aPts = new Set(); for (const r of runs) for (const w of r.ws) aPts.add(L[w]);
+    return { L, runs, start, Sf, B, inA: (q) => which(q) >= 0, aPts, SfF: side("floor"), SfBv: side("bevel") };
+  }
+
   // contorno externo de um furo (com chanfro): cone no furo redondo, anel de chanfro nos outros
   function prepHole(it, p) {
-    if (it.adv) { it.ch = Math.min(it.depth, Math.max(0, p.faceThick - 2)); it.outline = it.poly; return; }
+    if (it.adv) {
+      it.ch = it.chBand = Math.min(it.depth, Math.max(0, p.faceThick - 2));
+      if (it.innerVals) it.ch = Math.max(...it.innerVals);
+      it.outline = it.poly; return;
+    }
     it.ch = Math.min(it.chamfer, Math.max(0, p.faceThick - 2));
     if (it.ch > 0) {
       if (it.circle) {
@@ -685,7 +1240,9 @@
   // - Furo (janela): a faixa do chanfro cresce em volta do parafuso, que fica na rampa do chanfro.
   const LUG_SEAT = 1.5;
   function seatLugs(p, ok, lim, cs, bandField, warnings) {
-    const lugs = ok.filter(it => it.isLug);
+    // parafusos no miolo solto de um furo ("Preservar parafusos e cubo") ficam na ilha, não no furo
+    const isl = ok.filter(it => it.island);
+    const lugs = ok.filter(it => it.isLug && !isl.some(o => G.pointInPoly(it.center, o.poly)));
     if (!lugs.length) return;
     const out = (it) => it.outline || it.poly;
     const seatR = p.lugD / 2 + (lugs[0].ch || 0) + LUG_SEAT;
@@ -963,6 +1520,150 @@
     }
   };
 
+  // Perfil desenhado: cada ponto do perfil é uma quina num círculo. Corta os triângulos da frente nesses
+  // círculos (e em círculos extras nos trechos curvos), para a quina ficar numa linha da malha, com a normal de
+  // cada lado. Uma aresta cortada é cortada em todos os triângulos dela (malha continua fechada); o fundo não.
+  function profileCreases(m, p, d, dishZ, isBack, faceGroup, nEdge, extra) {
+    const prof = dishZ.prof, R = d.Rface, rMax = d.Rface - Math.max(0, p.edgeChamfer) - 0.3;
+    const circles = [];
+    const tol = Math.max(0.1, 2 * (+p.curveErr || 0.05));
+    if (prof) for (let i = 1; i < prof.pts.length - 1; i++) {
+      const rr = prof.pts[i].u * R;
+      if (rr < 0.5 || rr > rMax) continue;
+      const A = prof.segs[i - 1], B = prof.segs[i];
+      const da = profileEval(prof, prof.pts[i].u - 1e-7)[1], db = profileEval(prof, Math.min(1, prof.pts[i].u + 1e-7))[1];
+      // sem quebra de inclinação e com a mesma pintura: não precisa de linha
+      if (Math.abs(Math.atan(da / R) - Math.atan(db / R)) < 0.5 * Math.PI / 180 && A.paint === B.paint && !A.hole && !B.hole) continue;
+      circles.push({ r: rr, crease: true });
+    }
+    if (prof) prof.segs.forEach((sg, i) => {
+      const n = sg.b ? Math.min(6, Math.ceil(Math.sqrt(Math.abs(sg.b) / tol))) : 1;
+      for (let k = 1; k < n; k++) { const rr = (prof.pts[i].u + ((prof.pts[i + 1].u - prof.pts[i].u) * k) / n) * R; if (rr > 0.5 && rr < rMax) circles.push({ r: rr, crease: false }); }
+    });
+    for (const c of extra || []) if (c.r > 0.5 && c.r < rMax) circles.push(c);
+    // quinas do limite de espessura (onde a frente encosta no mínimo acima do fundo)
+    for (const rr of dishZ.clampR || []) if (rr > 0.5 && rr < rMax) circles.push({ r: rr, crease: true });
+    if (!circles.length && !(prof && prof.segs.some(sg => sg.paint !== null))) return;
+    // círculo do perfil da face: não corta topos que ignoram o perfil; círculo de uma peça: só os grupos dela
+    const allowed = (c, ts) => (c.groups ? ts.some(t => c.groups.has(m.grp[t])) : !(m.indep && ts.every(t => m.indep.has(m.grp[t]))));
+    const P = m.pos, T = m.tris, rad = (i) => Math.hypot(P[3 * i], P[3 * i + 1]);
+    const F = (rr) => dishZ(rr);
+    const zOfT = (t) => m.zOf && m.zOf.get(m.grp[t]);
+    let back = isBack;
+    const touched = new Set();
+    // um passo: want(a, b) → t em (0, 1) ou null; corta as arestas e refaz os triângulos
+    const pass = (want) => {
+      const nt = T.length / 3, edges = new Map(), inc = new Map();
+      const key = (a, b) => (a < b ? a * 4194304 + b : b * 4194304 + a);
+      for (let t = 0; t < nt; t++) for (let e = 0; e < 3; e++) {
+        const a = T[3 * t + e], b = T[3 * t + (e + 1) % 3], k = key(a, b);
+        if (!inc.has(k)) inc.set(k, []);
+        inc.get(k).push(t);
+      }
+      for (const [k, ts] of inc) {
+        const a = Math.floor(k / 4194304), b = k % 4194304;
+        if (back[a] || back[b]) continue;
+        const res = want(a, b, ts);
+        if (res == null) continue;
+        const u = typeof res === "number" ? res : res.u;
+        const x = res.pos ? res.pos[0] : P[3 * a] + (P[3 * b] - P[3 * a]) * u, y = res.pos ? res.pos[1] : P[3 * a + 1] + (P[3 * b + 1] - P[3 * a + 1]) * u;
+        let z = null;
+        for (const t of ts) { const zf = zOfT(t); if (zf) { z = zf([x, y]); break; } }
+        if (z == null) { const ra = rad(a), rb = rad(b), rn = Math.hypot(x, y); z = P[3 * a + 2] + (P[3 * b + 2] - P[3 * a + 2]) * u + F(rn) - (F(ra) + (F(rb) - F(ra)) * u); }
+        edges.set(k, P.length / 3);
+        P.push(x, y, z);
+      }
+      if (!edges.size) return 0;
+      const nb = new Uint8Array(P.length / 3); nb.set(back.subarray(0, Math.min(back.length, nb.length))); back = nb;
+      const add = (t, pieces) => {
+        const [g, sf, mt] = [m.grp[t], m.surf[t], m.mat[t]];
+        for (let c = 0; c < 3; c++) m.cnrm && m.cnrm.delete(3 * t + c);
+        T[3 * t] = pieces[0]; T[3 * t + 1] = pieces[1]; T[3 * t + 2] = pieces[2]; touched.add(t);
+        for (let j = 3; j < pieces.length; j += 3) { const nt2 = T.length / 3; T.push(pieces[j], pieces[j + 1], pieces[j + 2]); m.grp[nt2] = g; m.surf[nt2] = sf; m.mat[nt2] = mt; touched.add(nt2); }
+      };
+      const d2 = (a, b) => (P[3 * a] - P[3 * b]) ** 2 + (P[3 * a + 1] - P[3 * b + 1]) ** 2;
+      for (let t = 0; t < nt; t++) {
+        const v = [T[3 * t], T[3 * t + 1], T[3 * t + 2]], sp = [0, 1, 2].map(e => edges.get(key(v[e], v[(e + 1) % 3])));
+        const n = sp.filter(x => x != null).length;
+        if (!n) continue;
+        // gira para o caso padrão
+        let o = 0;
+        if (n === 1) o = sp.findIndex(x => x != null);
+        else if (n === 2) o = (sp.findIndex(x => x == null) + 2) % 3; // a aresta sem corte vira v1-v2
+        const V = [v[o], v[(o + 1) % 3], v[(o + 2) % 3]], S = [sp[o], sp[(o + 1) % 3], sp[(o + 2) % 3]];
+        if (n === 1) add(t, [V[0], S[0], V[2], S[0], V[1], V[2]]);
+        else if (n === 2) {
+          const Pp = S[0], Q = S[2];
+          if (d2(Pp, V[2]) <= d2(V[1], Q)) add(t, [V[0], Pp, Q, Pp, V[1], V[2], Pp, V[2], Q]);
+          else add(t, [V[0], Pp, Q, Pp, V[1], Q, V[1], V[2], Q]);
+        } else add(t, [V[0], S[0], S[2], S[0], V[1], S[1], S[2], S[1], V[2], S[0], S[1], S[2]]);
+      }
+      return edges.size;
+    };
+    const nC = Math.max(nEdge, 48);
+    const third = (t, a, b) => { for (let k = 0; k < 3; k++) { const v = T[3 * t + k]; if (v !== a && v !== b) return v; } return -1; };
+    // 1) corta em cada círculo; 2) nas quinas, o trecho entre dois cortes vira mais pontos em cima do círculo
+    // (2 triângulos por ponto) até o círculo ter a mesma divisão da borda da face
+    for (const c of circles) {
+      pass((a, b, ts) => {
+        if (!allowed(c, ts)) return null;
+        const ra = rad(a) - c.r, rb = rad(b) - c.r;
+        if (!(ra < -1e-4 && rb > 1e-4) && !(ra > 1e-4 && rb < -1e-4)) return null;
+        // |A + u (B − A)| = r
+        const ax = P[3 * a], ay = P[3 * a + 1], dx = P[3 * b] - ax, dy = P[3 * b + 1] - ay;
+        const qa = dx * dx + dy * dy, qb = 2 * (ax * dx + ay * dy), qc = ax * ax + ay * ay - c.r * c.r, disc = Math.max(0, qb * qb - 4 * qa * qc);
+        for (const u of [(-qb + Math.sqrt(disc)) / (2 * qa), (-qb - Math.sqrt(disc)) / (2 * qa)]) if (u > 1e-6 && u < 1 - 1e-6) return u;
+        return null;
+      });
+      if (!c.crease) continue;
+      const on = (i) => Math.abs(rad(i) - c.r) < 1e-4, maxA = (2 * Math.PI) / nC;
+      for (let it = 0; it < 8; it++) {
+        const n = pass((a, b, ts) => {
+          if (ts.length !== 2 || !on(a) || !on(b) || !allowed(c, ts)) return null;
+          const aa = Math.atan2(P[3 * a + 1], P[3 * a]), ab = Math.atan2(P[3 * b + 1], P[3 * b]);
+          let da = ab - aa; da = Math.atan2(Math.sin(da), Math.cos(da));
+          if (Math.abs(da) <= maxA * 1.2 || Math.abs(da) > 0.6) return null;
+          // aresta da linha da quina: um triângulo de cada lado do círculo, e longe da flecha do arco
+          const s1 = rad(third(ts[0], a, b)) - c.r, s2 = rad(third(ts[1], a, b)) - c.r, sag = c.r * (1 - Math.cos(da / 2));
+          if (!(s1 * s2 < 0) || Math.min(Math.abs(s1), Math.abs(s2)) < 3 * sag) return null;
+          const am = aa + da / 2;
+          return { u: 0.5, pos: [c.r * Math.cos(am), c.r * Math.sin(am)] };
+        });
+        if (!n) break;
+      }
+    }
+    // 3) normais: cada canto dos triângulos mexidos, e todo canto em cima de uma quina, leva a normal da
+    // superfície num ponto logo dentro do triângulo (o lado da quina onde ele está)
+    m.cnrm = m.cnrm || new Map();
+    const crease = circles.filter(c => c.crease);
+    const onCrease = (i, t) => { const rr = rad(i); return crease.some(c => Math.abs(rr - c.r) < 0.05 && (!c.groups || c.groups.has(m.grp[t]))); };
+    const nt = T.length / 3;
+    for (let t = 0; t < nt; t++) {
+      const zf = zOfT(t);
+      if (!zf) continue;
+      const tt = touched.has(t);
+      const v = [T[3 * t], T[3 * t + 1], T[3 * t + 2]];
+      if (!tt && !v.some(i => onCrease(i, t))) continue;
+      const cx = (P[3 * v[0]] + P[3 * v[1]] + P[3 * v[2]]) / 3, cy = (P[3 * v[0] + 1] + P[3 * v[1] + 1] + P[3 * v[2] + 1]) / 3;
+      for (let c = 0; c < 3; c++) {
+        if (!tt && !onCrease(v[c], t)) continue;
+        const q = [P[3 * v[c]] * 0.8 + cx * 0.2, P[3 * v[c] + 1] * 0.8 + cy * 0.2];
+        let g;
+        if (zf.grad) g = zf.grad(q); else { const e = 1e-3; g = [(zf([q[0] + e, q[1]]) - zf([q[0] - e, q[1]])) / (2 * e), (zf([q[0], q[1] + e]) - zf([q[0], q[1] - e])) / (2 * e)]; }
+        const l = Math.hypot(g[0], g[1], 1);
+        m.cnrm.set(3 * t + c, [-g[0] / l, -g[1] / l, 1 / l]);
+      }
+    }
+    // 4) pintura por trecho na face de base
+    if (prof) for (let t = 0; t < nt; t++) {
+      if (m.grp[t] !== faceGroup) continue;
+      const v = [T[3 * t], T[3 * t + 1], T[3 * t + 2]];
+      const cr = Math.hypot((P[3 * v[0]] + P[3 * v[1]] + P[3 * v[2]]) / 3, (P[3 * v[0] + 1] + P[3 * v[1] + 1] + P[3 * v[2] + 1]) / 3);
+      const sg = prof.segs[profileEval(prof, Math.min(1, cr / R))[2]];
+      if (sg.paint !== null && sg.paint !== "hole") m.mat[t] = sg.paint;
+    }
+  }
+
   // O earcut pula pontos de contorno exatamente alinhados (bordas retas). Eles existem nas paredes,
   // então sem eles a malha abriria (e daria linha preta). Recoloca cada sequência pulada em leque
   // dentro do triângulo que usa a aresta que os "atravessa".
@@ -1054,11 +1755,10 @@
     const r = (q) => Math.hypot(q[0], q[1]);
     // altura constante: z = concavidade + h. Rampa: z = concavidade + h(q), com gradiente exato para a normal
     const front = (h) => {
-      if (typeof h !== "function") return (q) => dishZ(r(q)) + h;
-      const z = (q) => dishZ(r(q)) + h(q);
+      const z = typeof h !== "function" ? (q) => dishZ(r(q)) + h : (q) => dishZ(r(q)) + h(q);
       z.grad = (q) => {
-        const e = 0.05, g = h.grad(q), [x, y] = q;
-        return [(dishZ(r([x + e, y])) - dishZ(r([x - e, y]))) / (2 * e) + g[0], (dishZ(r([x, y + e])) - dishZ(r([x, y - e]))) / (2 * e) + g[1]];
+        const g = typeof h === "function" ? h.grad(q) : [0, 0], rr = r(q), k = rr > 1e-9 ? dishZ.d(rr) / rr : 0;
+        return [k * q[0] + g[0], k * q[1] + g[1]];
       };
       return z;
     };
@@ -1102,11 +1802,11 @@
       z.grad = (q) => [(z([q[0] + e, q[1]]) - z([q[0] - e, q[1]])) / (2 * e), (z([q[0], q[1] + e]) - z([q[0], q[1] - e])) / (2 * e)];
       return z;
     };
-    const advChamfer = (outerRing, holes, zf, it) => {
+    const advChamfer = (outerRing, holes, zf, it, edge) => {
       zf.groupNormals = true;
       // campo por distância: inclinação limitada, a normal da fórmula vale em todos os vértices
       if (it.T && it.T.dist) zf.exactAlways = true;
-      m.fill(outerRing, holes, zf, chEdge, wallPaint(it), false);
+      m.fill(outerRing, holes, zf, edge || chEdge, wallPaint(it), false);
     };
     const bands = [];
     for (const it of items) {
@@ -1118,13 +1818,61 @@
         } else {
           const h = it.hParent;
           it.frontRing = m.ring(it.poly, front(h));
-          const S = m.ring(it.inner, (q) => dishZ(r(q)) + hv(h, q) - it.ch);
-          it.backRing = m.ring(it.inner, back);
-          const z0 = withGrad(front(h)), T = it.T, ch = it.ch;
-          const zf = (q) => z0(q) - ch * T(q);
-          zf.grad = (q) => { const a = z0.grad(q), b = T.grad(q); return [a[0] - ch * b[0], a[1] - ch * b[1]]; };
-          advChamfer(it.frontRing, [S].concat(items.filter(k => k.bandOf === it).map(k => k.frontRing)), zf, it);
-          m.strip(S, it.backRing, innerPaint(it));
+          const z0 = withGrad(front(h));
+          // z = nível de onde a faixa sai − profundidade (com o gradiente exato para a normal)
+          const zOf = (Df) => { const f = (q) => z0(q) - Df(q); f.grad = (q) => { const a = z0.grad(q), b = Df.grad(q); return [a[0] - b[0], a[1] - b[1]]; }; return f; };
+          const lugK = items.filter(k => k.bandOf === it);
+          const sp = it.sp;
+          if (!sp) {
+            const S = m.ring(it.inner, zOf(it.dF));
+            it.backRing = m.ring(it.inner, back);
+            advChamfer(it.frontRing, [S].concat(lugK.map(k => k.frontRing)), zOf(it.dF), it);
+            m.strip(S, it.backRing, innerPaint(it));
+          } else {
+            // sub-chanfro: a faixa vira duas áreas (rampa e sub-chanfro) que se encontram numa quina viva
+            // sobre a linha amarela
+            const zA = zOf(sp.Sf), zB = zOf(sp.B), zFl = zOf(sp.SfF), zBv = zOf(sp.SfBv);
+            // rampa extra: a mesma malha das áreas de chanfro (com as normais certas ela já fica lisa)
+            const rampEdge = chEdge / 2;
+            const S = m.ring(sp.L, (q) => (sp.aPts.has(q) ? zA(q) : zB(q)));
+            it.backRing = m.ring(sp.L, back);
+            m.strip(S, it.backRing, innerPaint(it));
+            const sub = (R, idx) => ({ pts: idx.map(i => R.pts[i]), ids: idx.map(i => R.ids[i]) });
+            const cat = (...rs) => ({ pts: [].concat(...rs.map(x => x.pts)), ids: [].concat(...rs.map(x => x.ids)) });
+            const rev = (x) => ({ pts: x.pts.slice().reverse(), ids: x.ids.slice().reverse() });
+            const lugIn = (A) => (A ? [] : lugK.map(k => k.frontRing)); // parafuso nunca fica no sub-chanfro (recusado antes)
+            if (sp.closed) {
+              const C = m.ring(sp.closed, zA);
+              if (sp.F) { const F = m.ring(sp.F, zA); advChamfer(C, [F], zBv, it, rampEdge); advChamfer(F, [S].concat(lugIn(true)), zFl, it, rampEdge); }
+              else advChamfer(C, [S].concat(lugIn(true)), zA, it, rampEdge);
+              advChamfer(it.frontRing, [C].concat(lugIn(false)), zB, it);
+            } else {
+              const holeB = [], aRings = [];
+              let at = 0;
+              for (const run of sp.runs) {
+                const C = m.ring(run.crease, zA);
+                if (run.F) { // fundo da rampa + bisel, dividindo os pontos da dobra
+                  const F = m.ring(run.F, zA);
+                  aRings.push([cat(sub(S, [run.cin].concat(run.ws, [run.cout])), rev(F)), zFl]);
+                  aRings.push([cat(sub(S, [run.cin]), F, sub(S, [run.cout]), rev(C)), zBv]);
+                } else aRings.push([cat(sub(S, [run.cin].concat(run.ws, [run.cout])), rev(C)), zA]);
+                run.C = C;
+              }
+              // furo da área da rampa: o contorno vermelho, trocando cada trecho do sub-chanfro pela quina
+              const byIn = new Map(sp.runs.map(x => [x.cin, x]));
+              const parts = [];
+              for (let k = 0; k < sp.L.length; k++) {
+                const i = (sp.start + k) % sp.L.length;
+                if (at > 0) { at--; continue; }
+                const run = byIn.get(i);
+                if (run) { parts.push(sub(S, [run.cin]), run.C, sub(S, [run.cout])); at = run.ws.length + 1; }
+                else parts.push(sub(S, [i]));
+              }
+              holeB.push(cat(...parts));
+              for (const [A, zf] of aRings) advChamfer(A, [], zf, it, rampEdge);
+              advChamfer(it.frontRing, holeB.concat(lugIn(false)), zB, it);
+            }
+          }
         }
         continue;
       }
@@ -1164,10 +1912,28 @@
           it.poly = out;
         }
       }
+      if (it.island) {
+        // miolo solto dentro de um furo: borda no fundo do chanfro do furo, parede até o fundo, chanfro para dentro
+        const h = it.hParent, ch = Math.min(it.chamfer, Math.max(0, p.faceThick - 2));
+        const S = m.ring(it.poly, (q) => dishZ(r(q)) + hv(h, q) - ch);
+        it.backRing = m.ring(it.poly, back);
+        m.strip(it.backRing, S, innerPaint(it));
+        if (ch > 0) {
+          const kids = kidsOf(it);
+          const kidOk = (ring) => kids.every(k => !G.polysCross(ring, k.outline || k.poly) && G.pointInPoly((k.outline || k.poly)[0], ring));
+          const off = G.chamferRing(it.poly, -ch, kids.length ? kidOk : null);
+          it.topRing = m.ringGrouped(off, front(h));
+          m.strip(S, it.topRing, wallPaint(it));
+        } else it.topRing = S;
+        it.frontRing = null;
+        continue;
+      }
       if (it.type === "relief") {
         it.frontRing = m.ring(it.fringe || it.poly, front(it.hParent));
         if (it.fringe) { it.topRing = m.ring(it.poly, front(it.hSelf)); m.strip(it.frontRing, it.topRing, wallPaint(it)); continue; }
-        if (!it.heightF && !(it.src && it.src.flat) && Math.abs(it.height) < 1e-6) { it.topRing = it.frontRing; continue; } // só divide a área
+        // altura 0 sem nada que mude o topo: só divide a área. Com perfil próprio ou altura a partir da borda o
+        // topo tem altura própria mesmo com 0 (antes caía aqui e o topo subia preso na borda: raio serrilhado)
+        if (!it.heightF && !(it.src && it.src.flat) && Math.abs(it.height) < 1e-6 && !it.spProf && !it.noProf) { it.topRing = it.frontRing; continue; }
         if (it.chamfer > 0) {
           // o topo não pode cruzar as formas que estão dentro deste relevo
           const kids = kidsOf(it);
@@ -1191,18 +1957,51 @@
         m.strip(S, it.backRing, innerPaint(it));
       }
     }
+    // grupos de malha de cada peça com perfil próprio (as quinas dele só cortam esses grupos)
+    const spGroups = new Map();
+    const spAdd = (it) => { if (!it.spProf) return; const k = it.src; if (!spGroups.has(k)) spGroups.set(k, { sp: it.spProf, groups: new Set() }); spGroups.get(k).groups.add(m._g); };
     for (const it of bands) {
       const onBand = kidsOf(it, true).map(k => k.frontRing);
       advChamfer(it.frontRing, [it.topRing].concat(onBand), withGrad(front(it.hSelf)), it);
+      spAdd(it);
     }
-    const top = items.filter(it => !it.parent && !it.bandOf);
+    const top = items.filter(it => !it.parent && !it.bandOf && !it.island);
     m.fill(E0, top.map(it => it.frontRing), front(items.hFace || 0), p.maxEdge, p.paintFace);
+    const faceGroup = m._g;
     for (const it of items) {
       if (it.type !== "relief") continue;
       const kids = kidsOf(it, false);
       m.fill(it.topRing, kids.map(k => k.frontRing), front(it.dip ? hAdd(it.hSelf, it.dip) : it.hSelf), p.maxEdge, topPaint(it));
+      // topo que ignora o perfil: as quinas do perfil não passam por ele (não precisa cortar)
+      if (it.noProf || (it.parent && it.parent.noProf)) (m.indep = m.indep || new Set()).add(m._g);
+      spAdd(it);
     }
-    m.fill(EB, items.filter(it => it.type === "hole").map(it => it.backRing), back, p.maxEdge, p.paintBack);
+    const extra = [];
+    const tolC = Math.max(0.1, 2 * (+p.curveErr || 0.05));
+    for (const { sp, groups } of spGroups.values()) {
+      const { SP, r0, r1 } = sp, L = r1 - r0;
+      for (let i = 1; i < SP.pts.length - 1; i++) {
+        const da = profileEval(SP, SP.pts[i].u - 1e-7)[1], db = profileEval(SP, Math.min(1, SP.pts[i].u + 1e-7))[1];
+        if (Math.abs(Math.atan(da / L) - Math.atan(db / L)) >= 0.5 * Math.PI / 180) extra.push({ r: r0 + SP.pts[i].u * L, crease: true, groups });
+      }
+      SP.segs.forEach((sg, i) => {
+        const n = sg.b ? Math.min(6, Math.ceil(Math.sqrt(Math.abs(sg.b) / tolC))) : 1;
+        for (let k = 1; k < n; k++) extra.push({ r: r0 + (SP.pts[i].u + ((SP.pts[i + 1].u - SP.pts[i].u) * k) / n) * L, crease: false, groups });
+      });
+    }
+    const nFront = m.pos.length / 3;
+    const inIsland = (it) => { for (let a = it.parent; a; a = a.parent) if (a.island) return a; return null; };
+    m.fill(EB, items.filter(it => it.type === "hole" && !inIsland(it)).map(it => it.backRing), back, p.maxEdge, p.paintBack);
+    for (const isl of items.filter(it => it.island))
+      m.fill(isl.backRing, items.filter(it => it.type === "hole" && inIsland(it) === isl).map(it => it.backRing), back, p.maxEdge, p.paintBack);
+    if (dishZ.prof || extra.length) {
+      // vértices do fundo (anel de trás, fundos dos furos e o preenchimento de trás): o perfil não mexe neles
+      const isBack = new Uint8Array(m.pos.length / 3);
+      for (let i = nFront; i < isBack.length; i++) isBack[i] = 1;
+      for (const id of EB.ids) isBack[id] = 1;
+      for (const it of items) if (it.backRing) for (const id of it.backRing.ids) isBack[id] = 1;
+      profileCreases(m, p, d, dishZ, isBack, faceGroup, nEdge, extra);
+    }
     orient(m);
     return m;
   }
@@ -1376,6 +2175,8 @@
     const fns = makeFns(p, d);
     const items = collectItems(p, d, shapes, warnings, fns);
     const face = buildFace(p, d, items, fns, warnings);
+    if (fns.dishZ.clampSpans && fns.dishZ.clampSpans.length)
+      warnings.push({ id: "profile", soft: true, text: `Perfil da face passa do fundo da roda (r ${fns.dishZ.clampSpans.map(([a, b]) => `${Math.round(a)}–${Math.round(b)}`).join(", ")} mm): limitado a ${PROF_MIN} mm de espessura. Para afundar mais o centro, diminua o ET.` });
     const barrel = buildBarrel(p, d);
     const misc = buildExtras(p, d, items, fns);
     if (p.lugCovered && p.lugN > 0 && (!p.capOn || capDiam(p) < capCoverD(p) - 0.01))
@@ -1415,6 +2216,10 @@
     return { verts: mesh.pos.length / 3, tris: T.length / 3, open, nonManifold };
   }
 
-  root.WS.Wheel = { DEFAULTS, QUALITY, SLOTS, slotsUsed, build, dims, stats, capCoverD, capAutoD, capDiam, _Mesh: Mesh,
-    _fns: (params) => { const p = Object.assign({}, DEFAULTS, params); return makeFns(p, dims(p)); } };
+  root.WS.Wheel = { DEFAULTS, QUALITY, SLOTS, slotsUsed, build, dims, stats, capCoverD, capAutoD, capDiam, keepHubR, _Mesh: Mesh,
+    shapeRange: (params, sh) => shapeRange(Object.assign({}, DEFAULTS, params), sh), shapeProfileOf,
+    _fns: (params) => { const p = Object.assign({}, DEFAULTS, params); return makeFns(p, dims(p)); },
+    // curvas do perfil para o editor: concavidade automática, fundo e frente por raio (mm)
+    profileCurves: (params) => { const p = Object.assign({}, DEFAULTS, params), d = dims(p), f = makeFns(p, d);
+      return { Rface: d.Rface, base: f.dishBase, back: f.zBack, front: f.dishZ, boreR: p.boreD / 2, pcdR: p.pcd / 2, eval: (P, u) => profileEval(P, u), norm: profileOf, minT: PROF_MIN }; } };
 })(typeof window !== "undefined" ? window : globalThis);

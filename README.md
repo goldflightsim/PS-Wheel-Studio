@@ -46,6 +46,20 @@ use **Salvar** para gerar um arquivo `.wheel.json`.
      Formas dentro de um relevo/cavidade avançado podem ficar no topo/fundo ou em cima da faixa do
      chanfro (aí acompanham a inclinação); só não podem cruzar o contorno vermelho.
      O laranja precisa envolver o vermelho sem encostar. Nesse modo não há Unir nem Contornar parafusos.
+     - **Profundidade por ponto** (furo avançado): clique num ponto vermelho e preencha **Profundidade no
+       ponto**. A faixa muda aos poucos entre os pontos: funda perto da borda e rasa perto do centro dá o
+       chanfro em rampa que aplana indo para o centro. Em relevo/cavidade avançado (sem topo plano) o campo é
+       **Altura do ponto** e vale para o topo/fundo e para a faixa. O valor aparece em amarelo no desenho (↓ = profundidade).
+     - **Rampa extra** (furo avançado, contorno **amarelo**): clique em **Desenhar rampa extra** e desenhe
+       com a caneta uma área que encoste ou passe por cima do buraco (não precisa dar a volta nele), dentro
+       do laranja. Ali a superfície vira uma rampa mais funda que o chanfro: na borda do buraco ela desce
+       **Profundidade da rampa no buraco** a mais (padrão 4 mm) e sobe em linha reta até a altura do chanfro
+       no ponto da área mais longe do buraco. Numa área comprida que sai do buraco (como a ponta da janela indo
+       até o cubo), a rampa é um plano inclinado ao longo dela; numa área que contorna o buraco, ela sobe a partir
+       da borda do buraco. Nos lados ela sobe até a linha amarela por um bisel curto; a
+       quina viva fica sobre a linha. Serve, por exemplo, para a ponta da janela que continua funda até perto
+       do cubo. Edite os pontos amarelos como os outros; **Tirar rampa extra** apaga. Se o amarelo passar do
+       laranja, não encostar no buraco ou pegar um parafuso, a forma fica sem a rampa, com aviso.
    - **Topo plano / Fundo plano** (relevos): o topo fica horizontal em vez de acompanhar o que está embaixo
      (a concavidade, uma rampa ou a faixa de um chanfro avançado). A altura vale a partir do ponto mais alto de
      baixo (relevo) ou do mais baixo (rebaixo); as paredes/chanfro descem até a base em cada ponto.
@@ -67,22 +81,55 @@ use **Salvar** para gerar um arquivo `.wheel.json`.
      um relevo afundado (topo abaixo da face) que recorta uma janela vira uma aleta grudada no raio: do lado da janela a peça segue plana até a borda e cai na janela só com o chanfro da janela; do lado do raio a face desce até ela num chanfro com a largura do **Chanfro** da forma (0 = largura igual à profundidade);
      se ficar inteiro dentro de uma forma de baixo, ele fica por cima dela (como hoje).
    - Formas que passam da borda da face são cortadas na borda (linha tracejada branca mostra o que vira malha).
+     Vale também no modo avançado: o laranja é cortado na borda e o vermelho 1,5 mm antes, para a faixa não sumir ali.
 5. **Exportar FBX** (binário 7.4, centímetros, Y para cima, eixo da roda em Z): para o Automation /
    Unreal. Uma malha só, `Rim` (face + tala + parafusos + calota), com 5 materiais = slots de pintura:
    `Primary`, `Secondary`, `Lip`, `Bolts` (parafusos), `CenterCap` (calota), e um 6º opcional, `Misc1`,
    que só entra no arquivo se alguma forma ou peça usar. Em cada forma dá para escolher o slot do topo/fundo,
    do chanfro/paredes e (furos) de dentro do furo; Automática = o que está em **Pintura**. O que vai em cada slot se escolhe em **Pintura**; o botão
    **Pintura** no 3D mostra os slots em cores. Normais e UV (projeção frontal) incluídos.
-   O nome do arquivo sai de **Roda > Nome da roda** + medida (ex.: `Abarth_10_raios_17x7.5_ET45.fbx`);
+   O nome do arquivo sai do campo **Nome da roda** (no cabeçalho, ao lado de Novo) + medida (ex.: `Abarth_10_raios_17x7.5_ET45.fbx`);
    sem nome, fica `roda_17x7.5_ET45`. Vale também para o OBJ e para o Salvar (.wheel.json).
    O botão **OBJ** exporta em metros para o Blender. Nos dois, a roda fica de frente na vista frontal do Blender.
 
 ## Painel
-Cada seção do painel é um cartão: clique no título para recolher ou expandir. O app lembra quais ficaram recolhidas.
+O painel tem três abas:
+- **Forma**: a forma selecionada e, embaixo, a lista de todas (Elementos). Clicar numa forma no desenho abre esta aba.
+- **Roda**: o que se mexe sempre: medida (aro × tala e ET numa linha só), raios, borda, face, furação e
+  parafusos e calota.
+- **Montagem**: o que se acerta uma vez por roda: pintura (primeiro), tala e malha. Começam recolhidas.
+- Projeto novo começa na qualidade **Jogo** (low poly); projetos salvos abrem na qualidade em que foram salvos.
+
+Cada seção é um cartão: clique no título para recolher ou expandir (o app lembra). **Recolhida, a seção mostra um
+resumo dos valores no título** (ex.: "aba 17,5 · parede 4,5 · poço 17"); a bolinha azul diz que algo nela mudou do padrão.
+Os textos de ajuda ficam no **ⓘ**: passe o mouse para ler.
+- **Forma selecionada**: sempre aparecem nome, tipo, camada, altura e chanfro (o botão **Avançado** ao lado do chanfro
+  abre a edição avançada; o × no quadro laranja volta ao simples). Os ajustes opcionais (unir com as cópias,
+  encaixar, altura a partir da borda, perfil próprio, topo plano, altura da base, pintura própria, contornar
+  parafusos) ficam na caixa **Ajustes**: clique nela para abrir a lista e ligar ou desligar cada um pela chave.
+  Os ligados continuam à mostra (com os campos deles) mesmo com a caixa fechada; o número ao lado diz quantos estão
+  ligados. A lista só mostra o que serve para aquela forma.
+- **Girar**: − e + giram 1° (Shift 15°, Alt 0,1°); digitar um ângulo e Enter gira esse tanto.
+- **Qualidade da malha** (Jogo / Média / Alta) fica na barra do 3D; os valores detalhados ficam em Montagem > Malha.
+- O projeto aberto fica guardado sozinho no navegador a cada mudança: fechar a aba ou o navegador sem salvar não perde
+  nada. **Novo** começa outro e esse backup passa a ser o novo projeto.
 As ferramentas (Selecionar, Caneta, Mover imagem) ficam na barra flutuante à esquerda do desenho. **PT / EN** no canto superior direito troca o idioma de toda a interface (fica lembrado; na primeira visita segue o idioma do navegador).
 
-## Aba Elementos (seleção, grupos, clones)
-No topo do painel, **Elementos** lista todas as formas (grupos primeiro, com os membros embaixo).
+## Preservar parafusos e cubo (recorte grande)
+Em **Ajustes** da forma (furo ou relevo/rebaixo). Ligado, a forma recorta só o que pode: o miolo (cubo, furação e
+furo central) fica inteiro.
+- As cópias da forma viram uma peça só, então dá para desenhar um recorte **centrado** que pega quase a roda toda
+  (antes ele se sobrepunha às próprias cópias e ao cubo e era ignorado).
+- **Raio preservado**: vazio = automático (furação + folga de 4 mm; num furo, mais o chanfro). O círculo verde
+  tracejado no desenho mostra o miolo que fica.
+- **Rebaixo**: afunda a face inteira em volta do cubo, e as outras formas continuam por cima.
+- **Furo**: vira um anel em volta do miolo. Sem raios o miolo fica **solto** (uma peça separada, com chanfro,
+  parede e fundo próprios) e aparece um aviso dentro do ajuste, com **Ignorar** (esconde o aviso aqui e em Avisos;
+  **Mostrar ignorados**, em Avisos, traz de volta). Para segurar o centro, desenhe raios (relevos) numa camada
+  **acima** atravessando o anel, do miolo até a borda: o anel vira as janelas entre eles.
+
+## Elementos (seleção, grupos, clones)
+Na aba **Forma**, **Elementos** lista todas as formas (grupos primeiro, com os membros embaixo).
 - Clique seleciona; **Ctrl/Shift+clique** soma ou tira da seleção; clique no cabeçalho do grupo pega o grupo inteiro.
   No desenho vale o mesmo: Ctrl/Shift+clique soma; clicar numa forma de um grupo pega o grupo todo.
 - Com várias selecionadas, arrastar qualquer uma move todas; a **Camada** pode subir/descer em todas de uma vez.
@@ -148,6 +195,36 @@ Com **Concavidade pelo ET**, a profundidade do centro sai da tala e do ET: a fac
 `centro da tala + ET` e o cubo tem a espessura dos raios. A curva vai do cubo (plano) até a borda,
 sem quina nas pontas.
 
+## Perfil da face (desenhado)
+Em **Face → Formato da face**, troque **Automático** por **Desenhado**. Aparece um gráfico pequeno: o corte da face
+do centro (esquerda) até a borda (direita), já com a concavidade. A área clara embaixo é o fundo da face (não dá
+para afundar além dele); a faixa escura à esquerda é o furo central e o tracejado é a furação.
+- **Arraste os pontos** para mudar a altura (e a posição). O ponto quadrado da borda fica fixo, para a face
+  continuar encaixando no aro.
+- **Arraste o meio de um trecho** para curvar (côncavo ou convexo): para cima/baixo muda quanto curva, para os
+  lados muda onde fica o pico do arco (mais perto de uma ponta ou da outra). Duplo clique deixa reto de novo.
+- **Clique num trecho**: escolhe a pintura dele (slots), **Buraco (vazado)** ou **Dividir aqui** (novo ponto).
+  **Clique num ponto** para apagar.
+- **Modelo**: Prato liso (igual ao automático), Disco flutuante (copo, disco côncavo, anel vazado, borda) e
+  Copo central.
+- Cada ponto vira uma quina viva na malha, num círculo inteiro (sem triângulo atravessando o degrau). No desenho
+  2D os degraus aparecem como círculos tracejados.
+- **Buraco (vazado)**: o trecho vira um anel aberto. As formas desenhadas por cima do anel (os raios) o atravessam e
+  seguram o centro; o anel vira janelas entre elas. Sem nenhuma forma atravessando, o anel fica fechado, com aviso.
+- O perfil mexe só na frente: o fundo continua o da concavidade automática (a roda encaixa no cubo igual).
+- A frente nunca passa do fundo: onde o desenho passaria, ela para 2 mm acima dele (fundo plano, com quina) e
+  aparece um aviso. No gráfico o trecho limitado fica com uma linha vermelha ("limitado pelo fundo"). Para afundar
+  mais o centro, diminua o ET (o fundo desce junto).
+- Formas (furos, relevos, chanfros) acompanham o perfil como acompanham a concavidade.
+- **Altura medida a partir** (no relevo, só aparece com o perfil desenhado): **da face embaixo** (o topo afunda
+  junto com os degraus) ou **da borda** (o topo segue só a concavidade da roda, curvo, e passa liso por cima dos
+  degraus e do buraco do perfil, como os raios do Fusca). Diferente do Topo plano, que fica reto.
+- **Perfil próprio** (switch no relevo): o mesmo gráfico, só que do topo da peça, da ponta mais perto do centro
+  (esquerda) até a mais longe (direita). Os pontos somam à altura da peça (ex.: ponta de dentro mais baixa, topo
+  curvando para dentro). Arraste pontos, arraste o meio de um trecho para curvar, clique num trecho para dividir.
+  A linha tracejada é a face embaixo. Funciona com ou sem o perfil da face, e com "Altura medida a partir".
+- Exemplo: `Rodas/teste_perfil_disco_flutuante.wheel.json`.
+
 ## Limites desta versão
 - Formas que se cruzam não são suportadas (a segunda é ignorada e fica tracejada em vermelho).
 - Transição entre níveis é por chanfro reto (ainda sem arredondamento).
@@ -155,7 +232,9 @@ sem quina nas pontas.
 - Exporta FBX e OBJ; DAE para BeamNG fica para depois.
 - Furos (janelas) não podem ser unidos entre cópias: fechariam um anel e soltariam o centro.
 - Formas no modo avançado não unem com as cópias nem contornam parafusos.
-- Rampa só em relevos no modo simples; camadas não recortam formas no modo avançado.
+- Rampa por altura em relevos simples e avançados (sem topo plano); em furos avançados é a profundidade do
+  chanfro por ponto. Camadas não recortam formas no modo avançado.
+- Rampa extra só em furos avançados, e o contorno amarelo precisa ficar dentro do laranja.
 - Tampar dentro de um furo, sem encostar na borda dele, é recusado (soltaria o miolo).
 
 ## Testes

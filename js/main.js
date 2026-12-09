@@ -19,23 +19,24 @@
   const paintSel = (id, label, val) => `<div class="row"><label>${label}</label><select id="${id}">${AUTO.map(([v, t]) => `<option value="${v}" ${String(val == null ? "auto" : val) === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>`;
   const isLock = (p) => p.capOn && p.capStyle === "lock";
   const SECTIONS = [
-    { title: "Roda", fields: [
-      { k: "wheelName", l: "Nome da roda", t: "text", ph: "ex.: Abarth 10 raios" },
-      { k: "spokes", l: "Raios (repetições)", t: "num", step: 1, min: 2, max: 24 },
-      { k: "aro", l: "Aro", u: "pol", t: "num", step: 0.5, min: 10, max: 26 },
-      { k: "tala", l: "Tala", u: "pol", t: "num", step: 0.5, min: 4, max: 13 },
-      { k: "et", l: "ET (offset)", u: "mm", t: "num", step: 1, min: -60, max: 80 },
+    { title: "Roda", tab: "wheel", fields: [
+      { k: "size", l: "Medida", t: "combo", h: "Aro (pol) × tala (pol) e ET (offset, mm).", parts: [
+        { k: "aro", t: "num", step: 0.5, min: 10, max: 26 }, "×",
+        { k: "tala", t: "num", step: 0.5, min: 4, max: 13 }, "ET",
+        { k: "et", t: "num", step: 1, min: -60, max: 80 }] },
+      { k: "spokes", l: "Raios", h: "Quantas vezes o desenho de um raio se repete em volta da roda.", t: "num", step: 1, min: 2, max: 24 },
       { k: "rimStyle", l: "Borda", t: "select", opts: [["flush", "Face até a borda (sem aba)"], ["lip", "Com aba aparente"]] },
-    ], info: true },
-    { title: "Face", fields: [
+    ], info: true, sum: (p) => `${p.aro}×${p.tala} ET${p.et} · ${p.spokes} ${T("raios")}` },
+    { title: "Face", tab: "wheel", sum: (p) => `${p.faceThick} mm · ${T(p.faceProfile === "drawn" ? "desenhada" : "automática")}`, fields: [
       { k: "faceThick", l: "Espessura dos raios", u: "mm", t: "num", step: 1, min: 6, max: 60 },
       { k: "edgeChamfer", l: "Chanfro da borda", u: "mm", t: "num", step: 0.5, min: 0, max: 6 },
+      { k: "faceProfile", l: "Formato da face", t: "select", opts: [["auto", "Automático"], ["drawn", "Desenhado"]] },
       { k: "autoDish", l: "Concavidade pelo ET", t: "check" },
       { k: "dish", l: "Concavidade", u: "mm", t: "num", step: 1, min: -40, max: 120, show: (p) => !p.autoDish },
       { k: "dishCurve", l: "Curva da concavidade", t: "num", step: 0.1, min: 0.5, max: 4 },
-      { k: "hubR", l: "Raio do cubo plano", u: "mm", t: "num", step: 1, min: 30, max: 160 },
+      { k: "hubR", l: "Raio do cubo plano", u: "mm", t: "num", step: 1, min: 30, max: 160, h: "Até esse raio a face fica plana (onde encosta no cubo); dali para fora começa a concavidade." },
     ] },
-    { title: "Furação e furo central", fields: [
+    { title: "Furação e furo central", tab: "wheel", sum: (p) => `${p.lugN}×${p.pcd} · Ø ${p.boreD}`, fields: [
       { k: "lugN", l: "Parafusos", t: "num", step: 1, min: 0, max: 10 },
       { k: "pcd", l: "PCD (diâmetro)", u: "mm", t: "num", step: 0.5, min: 60, max: 220 },
       { k: "lugD", l: "Ø furo do parafuso", u: "mm", t: "num", step: 0.5, min: 0, max: 40 },
@@ -43,20 +44,28 @@
       { k: "lugAngle", l: "Ângulo da furação", u: "°", t: "num", step: 1, min: -180, max: 180 },
       { k: "boreD", l: "Ø furo central", u: "mm", t: "num", step: 0.1, min: 0, max: 150 },
     ] },
-    { title: "Tala (barril)", fields: [
+    { title: "Pintura (slots do Automation)", tab: "build", grid: true, sum: (p) => ["paintFace", "paintWalls", "paintWindows", "paintBack", "paintEdge", "paintBarrel"].map(k => `<i class="sw" style="background:${slotCss(p[k])}"></i>`).join(""), fields: [
+      { k: "paintFace", l: "Superfície da face", t: "select", num: true, opts: PAINT },
+      { k: "paintWalls", l: "Paredes e chanfros", t: "select", num: true, opts: PAINT },
+      { k: "paintWindows", l: "Dentro das janelas", t: "select", num: true, opts: PAINT },
+      { k: "paintBack", l: "Traseira da face", t: "select", num: true, opts: PAINT },
+      { k: "paintEdge", l: "Borda externa da face", t: "select", num: true, opts: PAINT },
+      { k: "paintBarrel", l: "Tala", t: "select", num: true, opts: PAINT },
+    ], tip: "Rebaixos ficam na Secundária e relevos na mesma pintura da face, a menos que a forma escolha outra. Abas da tala vão no Lip; parafusos no Bolts e a calota no CenterCap. No FBX cada slot vira um material: Primary, Secondary, Lip, Bolts, CenterCap." },
+    { title: "Tala (barril)", tab: "build", sum: (p) => `${T("aba")} ${p.flangeH} · ${T("parede")} ${p.wall} · ${T("poço")} ${p.wellDepth}`, fields: [
       { k: "flangeH", l: "Altura da aba", u: "mm", t: "num", step: 0.5, min: 5, max: 40 },
       { k: "lipW", l: "Espessura da aba", u: "mm", t: "num", step: 0.5, min: 3, max: 30 },
       { k: "wall", l: "Parede", u: "mm", t: "num", step: 0.5, min: 1, max: 20 },
       { k: "wellDepth", l: "Fundo do poço", u: "mm", t: "num", step: 0.5, min: 0, max: 60 },
-      { k: "wellPos", l: "Posição do poço (0 = fora)", t: "num", step: 0.05, min: 0, max: 1 },
+      { k: "wellPos", l: "Posição do poço", h: "0 = do lado de fora, 1 = do lado de dentro.", t: "num", step: 0.05, min: 0, max: 1 },
       { k: "faceRecess", l: "Recuo da face", u: "mm", t: "num", step: 0.5, min: -50, max: 150, show: lipOnly },
     ] },
-    { title: "Parafusos e calota", fields: [
-      { k: "lugCovered", l: "Parafusos cobertos pela calota", t: "check" },
+    { title: "Parafusos e calota", tab: "wheel", sum: (p) => [p.lugCovered ? T("parafusos cobertos") : p.boltOn ? T("parafusos") : "", !p.capOn ? T("sem calota") : p.capStyle === "lock" ? `center lock Ø ${p.capD}` : `${T("calota")} Ø ${p.capD}`].filter(Boolean).join(" · "), fields: [
+      { k: "lugCovered", l: "Parafusos cobertos pela calota", t: "check", h: "Sem furos nem parafusos na malha (a furação fica guardada) e a calota pode crescer por cima deles." },
       { k: "boltOn", l: "Gerar parafusos", t: "check", show: (p) => !p.lugCovered },
       { k: "boltHex", l: "Sextavado (chave)", u: "mm", t: "num", step: 0.5, min: 8, max: 30, show: (p) => p.boltOn && !p.lugCovered },
       { k: "boltHeadH", l: "Altura da cabeça", u: "mm", t: "num", step: 0.5, min: 3, max: 30, show: (p) => p.boltOn && !p.lugCovered },
-      { k: "boltDepth", l: "Recuo da cabeça", u: "mm", t: "num", step: 0.5, min: -10, max: 40, show: (p) => p.boltOn && !p.lugCovered },
+      { k: "boltDepth", l: "Recuo da cabeça", u: "mm", h: "A cabeça do parafuso fica dentro do furo: aumente o Ø do furo do parafuso (ex.: 23 mm) para caber o sextavado.", t: "num", step: 0.5, min: -10, max: 40, show: (p) => p.boltOn && !p.lugCovered },
       { k: "capOn", l: "Gerar calota central", t: "check" },
       { k: "capStyle", l: "Estilo do centro", t: "select", opts: [["cap", "Calota abaulada"], ["lock", "Center lock (decorativo)"]], show: (p) => p.capOn },
       { k: "capLink", l: "Ø ligado ao furo central", t: "check", show: (p) => p.capOn },
@@ -72,16 +81,8 @@
       { k: "paintClNut", l: "Pintura da porca", t: "select", num: true, opts: PAINT5, show: isLock },
       { k: "paintClRing", l: "Pintura do anel", t: "select", num: true, opts: PAINT5, show: isLock },
       { k: "paintClEmblem", l: "Pintura do emblema", t: "select", num: true, opts: PAINT5, show: isLock },
-    ], note: "Parafusos cobertos: sem furos nem parafusos na malha (a furação fica guardada) e a calota pode crescer por cima deles. Saem junto com a roda: parafusos no slot Bolts, calota no slot CenterCap. A cabeça do parafuso fica dentro do furo: aumente o Ø do furo do parafuso (ex.: 23 mm) para caber o sextavado." },
-    { title: "Pintura (slots do Automation)", fields: [
-      { k: "paintFace", l: "Superfície da face", t: "select", num: true, opts: PAINT },
-      { k: "paintWalls", l: "Paredes e chanfros", t: "select", num: true, opts: PAINT },
-      { k: "paintWindows", l: "Dentro das janelas", t: "select", num: true, opts: PAINT },
-      { k: "paintBack", l: "Traseira da face", t: "select", num: true, opts: PAINT },
-      { k: "paintEdge", l: "Borda externa da face", t: "select", num: true, opts: PAINT },
-      { k: "paintBarrel", l: "Tala", t: "select", num: true, opts: PAINT },
-    ], note: "Rebaixos ficam na Secundária e relevos na mesma pintura da face, a menos que a forma escolha outra. Abas da tala vão no Lip; parafusos no Bolts e a calota no CenterCap. No FBX cada slot vira um material: Primary, Secondary, Lip, Bolts, CenterCap." },
-    { title: "Malha", fields: [
+    ], tip: "Saem junto com a roda: parafusos no slot Bolts, calota no slot CenterCap." },
+    { title: "Malha", tab: "build", sum: (p) => T(QNAME[p.meshQuality] || p.meshQuality), cmp: ["meshQuality"], fields: [
       { k: "meshQuality", l: "Qualidade", t: "select", opts: [["high", "Alta (render)"], ["medium", "Média"], ["game", "Jogo (low poly)"], ["custom", "Personalizada"]] },
       { k: "sampleStep", l: "Passo máximo do contorno", u: "mm", t: "num", step: 0.5, min: 1, max: 40, mesh: true },
       { k: "curveTol", l: "Ângulo por segmento de curva", u: "°", t: "num", step: 1, min: 1, max: 45, mesh: true },
@@ -93,12 +94,26 @@
     ] },
   ];
   void flushOnly;
+  const T = (t) => WS.I18n.t(t);
+  const QNAME = { high: "Alta", medium: "Média", game: "Jogo", custom: "Personalizada" };
+  const slotCss = (k) => { const c = SLOT_COLORS[+k] || SLOT_COLORS[0]; return `rgb(${c.map(v => Math.round(v * 255)).join(",")})`; };
+  // ⓘ: o texto de ajuda aparece ao passar o mouse (caixa única, js no fim do arquivo)
+  const tipI = (t) => (t ? ` <i class="tip" data-tip="${String(t).replace(/"/g, "&quot;")}">i</i>` : "");
+  // seção mudou algo do padrão? (bolinha no título)
+  const changed = (sec, p) => (sec.cmp || sec.fields.flatMap(f => (f.parts ? f.parts.filter(q => q.k).map(q => q.k) : [f.k])))
+    .some(k => p[k] !== undefined && JSON.stringify(p[k]) !== JSON.stringify(Wheel.DEFAULTS[k]));
 
   // seções recolhíveis: clicar no título recolhe/expande; fica lembrado no navegador.
   // Chave = id da seção (shapeSec, elemSec, warnSec), senão o título dela.
   const FOLD = "ps-wheel-studio-folded";
   let folded;
   try { folded = new Set(JSON.parse(localStorage.getItem(FOLD) || "[]")); } catch (e) { folded = new Set(); }
+  try {
+    if (!localStorage.getItem(FOLD + "-v2")) {
+      ["Tala (barril)", "Pintura (slots do Automation)", "Malha"].forEach(k => folded.add(k));
+      localStorage.setItem(FOLD, JSON.stringify([...folded])); localStorage.setItem(FOLD + "-v2", "1");
+    }
+  } catch (e) { /* sem storage */ }
   // data-key = título em português (o texto na tela pode estar traduzido)
   const secKey = (sec) => sec.id || sec.dataset.key || (sec.querySelector(":scope > h3") || {}).textContent || "";
   function applyFolds() {
@@ -112,7 +127,7 @@
     });
   }
   $("panel").addEventListener("click", (e) => {
-    const h = e.target.closest(".sec > h3");
+    const h = !e.target.closest(".tip") && e.target.closest(".sec > h3");
     if (!h) return;
     const sec = h.parentElement, k = secKey(sec);
     if (folded.has(k)) folded.delete(k); else folded.add(k);
@@ -120,40 +135,33 @@
     try { localStorage.setItem(FOLD, JSON.stringify([...folded])); } catch (err) { /* sem storage: só nesta sessão */ }
   });
 
+  // abas: Forma (forma selecionada + lista), Roda (o que se mexe sempre), Montagem (o que se acerta uma vez por roda)
+  const TABS = [["shape", "Forma"], ["wheel", "Roda"], ["build", "Montagem"]];
   function buildPanel() {
     const panel = $("panel");
     panel.innerHTML = "";
-    queueMicrotask(applyFolds); // depois que o painel inteiro foi montado (as duas abas)
+    queueMicrotask(applyFolds);
     const p = app.state.params;
+    if (!TABS.some(([k]) => k === app.panelTab)) app.panelTab = "wheel";
+    const hn = $("hName"); if (hn && document.activeElement !== hn) hn.value = p.wheelName || "";
+    syncQuality();
     const tabs = document.createElement("div");
     tabs.className = "tabs";
-    tabs.innerHTML = `<button data-tab="props" class="${app.panelTab !== "elements" ? "on" : ""}">Roda e forma</button>
-      <button data-tab="elements" class="${app.panelTab === "elements" ? "on" : ""}">Elementos (${app.state.shapes.length})</button>`;
+    tabs.innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" class="${app.panelTab === k ? "on" : ""}">${l}${k === "shape" ? ` <span class="cnt">${app.state.shapes.length}</span>` : ""}</button>`).join("");
     tabs.querySelectorAll("button").forEach(b => { b.onclick = () => { app.panelTab = b.dataset.tab; buildPanel(); }; });
     panel.appendChild(tabs);
     const addSec = (id) => { const el = document.createElement("div"); el.className = "sec"; el.id = id; panel.appendChild(el); return el; };
-    if (app.panelTab === "elements") {
-      addSec("elemSec"); renderElements();
+    if (app.panelTab === "shape") {
       addSec("shapeSec"); renderShapeSec();
-      addSec("warnSec");
-      updateInfo();
-      rebuildSoon();
-      return;
+      addSec("elemSec"); renderElements();
     }
-    // forma selecionada primeiro
-    addSec("shapeSec");
-    renderShapeSec();
     for (const sec of SECTIONS) {
+      if (sec.tab !== app.panelTab) continue;
       const el = document.createElement("div");
-      el.className = "sec";
-      el.innerHTML = `<h3>${sec.title}</h3>`;
+      el.className = "sec" + (sec.grid ? " grid" : "");
+      el.innerHTML = `<h3><span class="ttl">${sec.title}</span>${tipI(sec.tip)}${changed(sec, p) ? `<i class="mod" title="Mudou do padrão"></i>` : ""}<span class="sum" data-notr>${sec.sum ? sec.sum(p) : ""}</span></h3>`;
       el.dataset.key = sec.title;
-      for (const f of sec.fields) {
-        if (f.show && !f.show(p)) continue;
-        const row = document.createElement("div");
-        row.className = "row";
-        const id = "p_" + f.k;
-        row.innerHTML = `<label for="${id}">${f.l}${f.u ? ` <span class="unit">(${f.u})</span>` : ""}</label>`;
+      const mkInput = (f) => {
         let input;
         if (f.t === "select") {
           input = document.createElement("select");
@@ -165,34 +173,54 @@
           else if (f.t === "text") { input.value = p[f.k] || ""; input.placeholder = f.ph || ""; }
           else { input.step = f.step; input.min = f.min; input.max = f.max; input.value = p[f.k]; }
         }
-        input.id = id;
+        input.id = "p_" + f.k;
         const read = () => (f.t === "check" ? input.checked : f.t === "text" ? input.value : f.t === "select" ? (f.num ? +input.value : input.value) : parseFloat(input.value));
         input.addEventListener("input", () => {
           const v = read();
           if (f.t === "num" && !isFinite(v)) return;
           p[f.k] = f.k === "spokes" || f.k === "clNotches" || f.k === "lugN" || f.k === "barrelSegs" || f.k === "circleSegs" ? Math.round(v) : v;
           if (f.k === "meshQuality" && Wheel.QUALITY[v]) Object.assign(p, Wheel.QUALITY[v]);
-          // calota grande: ao cobrir os parafusos, a calota cresce até passar da furação
           if (f.k === "lugCovered" && v) { p.capOn = true; if (!p.capLink) p.capD = Math.max(p.capD, Math.ceil(Wheel.capCoverD(p))); }
-          // Ø da calota: digitar um valor solta do furo central; ligado, acompanha o furo (e a furação)
           if (f.k === "capD") { p.capLink = false; const c = $("p_capLink"); if (c) c.checked = false; }
           else if (p.capLink) { p.capD = Wheel.capAutoD(p); const c = $("p_capD"); if (c) c.value = p.capD; }
-          if (f.mesh) { p.meshQuality = "custom"; const q = $("p_meshQuality"); if (q) q.value = "custom"; }
+          if (f.mesh) { p.meshQuality = "custom"; const q = $("p_meshQuality"); if (q) q.value = "custom"; syncQuality(); }
           rebuildSoon();
         });
         input.addEventListener("change", () => {
           commit();
           if (f.t !== "num") buildPanel(); // campos que mostram/escondem outros
+          else refreshSum();
         });
-        row.appendChild(input);
+        return input;
+      };
+      for (const f of sec.fields) {
+        if (f.show && !f.show(p)) continue;
+        const row = document.createElement("div");
+        row.className = "row";
+        const sw = sec.grid && f.t === "select" ? `<i class="sw" style="background:${slotCss(p[f.k])}"></i>` : "";
+        row.innerHTML = `<label for="p_${f.k}">${sw}${f.l}${f.u ? ` <span class="unit">(${f.u})</span>` : ""}${tipI(f.h)}</label>`;
+        if (f.t === "combo") {
+          const box = document.createElement("span"); box.className = "combo";
+          for (const q of f.parts) {
+            if (typeof q === "string") { const sp = document.createElement("span"); sp.className = "unit"; sp.textContent = q; box.appendChild(sp); }
+            else box.appendChild(mkInput(q));
+          }
+          row.classList.add("wide"); row.appendChild(box);
+        } else row.appendChild(mkInput(f));
         el.appendChild(row);
       }
+      // perfil desenhado: o gráfico entra logo abaixo do seletor "Formato da face"
+      if (sec.title === "Face" && p.faceProfile === "drawn") {
+        const box = document.createElement("div"); box.className = "pfBox";
+        const sel = el.querySelector("#p_faceProfile");
+        if (sel) sel.closest(".row").after(box); else el.appendChild(box);
+        WS.ProfileEd.mount(box, app, { change: () => rebuildSoon(true), commit: () => { commit(); rebuildSoon(); } });
+      }
       if (sec.info) { const info = document.createElement("div"); info.className = "info"; info.id = "dimInfo"; el.appendChild(info); }
-      if (sec.note) { const nt = document.createElement("div"); nt.className = "info"; nt.textContent = sec.note; el.appendChild(nt); }
       panel.appendChild(el);
     }
-    const im = app.state.image;
-    if (im) {
+    const im = app.state.image, imTool = editor.tool === "image" || editor.tool === "calib";
+    if (im && (imTool || app.panelTab === "wheel")) {
       const el = document.createElement("div");
       el.className = "sec";
       el.dataset.key = "Foto de referência";
@@ -210,7 +238,7 @@
         <div class="row"><label>Rotação <span class="unit">(°)</span></label><input type="number" id="imRot" step="0.05" value="${im.rot}"></div>
         <div class="info">Mais preciso: <b>Calibrar</b>, clique 4 a 8 pontos espalhados na borda do aro da foto (dê zoom), Enter. A foto é centralizada e escalada sozinha. Ajuste fino: setas movem 0,5 mm, Shift+roda escala 1% (Ctrl+Shift 0,1%).</div>`;
       // com a ferramenta Imagem/Calibrar ativa, a seção da foto sobe para o topo do painel
-      if (editor.tool === "image" || editor.tool === "calib") panel.insertBefore(el, panel.firstChild); else panel.appendChild(el);
+      if (imTool) panel.insertBefore(el, panel.children[1] || null); else panel.appendChild(el);
       $("imOp").oninput = (e) => { im.opacity = +e.target.value; saveSoon(); };
       $("imSc").oninput = (e) => { const v = +e.target.value; if (v > 0) { im.scale = (v / 100) * app.calib.base(im); saveSoon(); } };
       $("imRot").oninput = (e) => { im.rot = +e.target.value; saveSoon(); };
@@ -225,6 +253,22 @@
     wsec.id = "warnSec";
     panel.appendChild(wsec);
     updateInfo();
+    if (lastRes) showWarnings(lastRes);
+  }
+  function syncQuality() {
+    const q = app.state.params.meshQuality;
+    document.querySelectorAll("[data-q]").forEach(b => b.classList.toggle("on", b.dataset.q === q));
+  }
+  // resumo e bolinha dos títulos sem redesenhar o painel (campos numéricos)
+  function refreshSum() {
+    const p = app.state.params;
+    document.querySelectorAll("#panel > .sec[data-key]").forEach(el => {
+      const sec = SECTIONS.find(x => x.title === el.dataset.key); if (!sec) return;
+      const sm = el.querySelector(":scope > h3 .sum"); if (sm && sec.sum) sm.innerHTML = sec.sum(p);
+      const h = el.querySelector(":scope > h3"), m = h.querySelector(".mod"), c = changed(sec, p);
+      if (c && !m) h.querySelector(".sum").insertAdjacentHTML("beforebegin", `<i class="mod" title="Mudou do padrão"></i>`);
+      if (!c && m) m.remove();
+    });
   }
 
   // ---------------------------------------------------------------- aba Elementos
@@ -251,16 +295,17 @@
     }
     html += shapes.filter(sh => !sh.group).map(sh => row(sh, false)).join("");
     const n = sel.size, prim = shapes.find(x => x.id === editor.sel);
-    el.innerHTML = `<h3>Elementos</h3>
-      ${shapes.length ? `<div class="el-list">${html}</div>` : `<div class="empty">Nenhuma forma ainda. Desenhe com a Caneta (P).</div>`}
-      <div class="info">Clique seleciona · Ctrl/Shift+clique soma ou tira · clique no grupo seleciona ele inteiro. No desenho, clicar numa forma de um grupo pega o grupo todo.</div>
+    el.innerHTML = `<h3><span class="ttl">Elementos</span>${tipI("Clique seleciona · Ctrl/Shift+clique soma ou tira · clique no grupo seleciona ele inteiro. No desenho, clicar numa forma de um grupo pega o grupo todo.")}</h3>
+      ${shapes.length ? `<div class="el-list">${html}</div>` : `<div class="empty">Nenhuma forma ainda. Desenhe com a Caneta (P).</div>`}`
+      + `
+
       <div class="btns"><button id="eGroup" ${n < 2 ? "disabled" : ""}>Agrupar (Ctrl+G)</button><button id="eUngroup" ${shapes.some(x => sel.has(x.id) && x.group) ? "" : "disabled"}>Desagrupar</button></div>
       <div class="btns"><button id="eClone" ${n ? "" : "disabled"} title="Copia tudo o que está selecionado; grupos viram um grupo novo">Clonar seleção (Ctrl+D)</button>
         <button id="eCloneOne" ${prim ? "" : "disabled"} title="Copia só a forma principal (a destacada), fora de qualquer grupo">Clonar individual (Ctrl+Shift+D)</button></div>
       <div class="btns"><button id="eAll" ${shapes.length ? "" : "disabled"}>Selecionar tudo (Ctrl+A)</button><button id="eDel" class="danger" ${n ? "" : "disabled"}>Apagar seleção (${n})</button></div>`;
     el.querySelectorAll(".el-row").forEach(r => {
       r.onclick = (e) => { editor.select(r.dataset.id, e.ctrlKey || e.shiftKey ? "toggle" : "set", false); $("c2d").focus(); };
-      r.ondblclick = () => { app.panelTab = "props"; buildPanel(); };
+      r.ondblclick = () => { app.panelTab = "shape"; buildPanel(); };
     });
     el.querySelectorAll(".el-group").forEach(r => {
       r.onclick = (e) => {
@@ -311,47 +356,69 @@
     const circ = WS.Editor.asCircle(sh.nodes);
     const ni = editor.selNode, node = ni >= 0 && (editor.selPath || 0) === 0 ? sh.nodes[ni] : null;
     const nRamp = sh.nodes.filter(n => n.h != null && n.h !== "" && isFinite(+n.h)).length;
-    const rampHtml = sh.type !== "relief" || sh.adv ? "" : node
-      ? `<div class="row"><label>Altura do ponto ${ni + 1} <span class="unit">(mm; vazio = da forma)</span></label><input type="number" id="sPtH" step="0.5" placeholder="${sh.height}" value="${node.h != null && node.h !== "" ? node.h : ""}"></div>
-        <div class="btns"><button id="sPtClear">Usar a altura da forma</button>${nRamp ? `<button id="sRampClear">Tirar a rampa (todos)</button>` : ""}</div>`
-      : `<div class="info">${nRamp ? `<b>Rampa:</b> ${nRamp} ponto(s) com altura própria; o topo é interpolado entre eles.` : `<b>Rampa:</b> clique num ponto da forma para dar uma altura só para ele; o topo inclina entre os pontos.`}</div>`;
-    el.innerHTML = `<h3>Forma selecionada</h3>
+    // valor por ponto: altura (relevo simples, ou avançado sem topo plano) ou profundidade do chanfro (furo avançado)
+    const advHole = sh.adv && sh.type === "hole";
+    const ptOk = sh.type === "relief" ? !(sh.adv && sh.flat) : advHole;
+    const ptDef = advHole ? (sh.chamferDepth == null ? (sh.chamfer || 3) : sh.chamferDepth) : sh.height;
+    const rel = sh.type === "relief", drawn = app.state.params.faceProfile === "drawn";
+    const rampTip = !ptOk ? "" : advHole
+      ? (nRamp ? `Rampa: ${nRamp} ponto(s) vermelho(s) com profundidade própria; o chanfro muda aos poucos entre eles.` : "Rampa: clique num ponto vermelho para dar uma profundidade só para ele (ex.: fundo perto da borda, raso perto do centro).")
+      : (nRamp ? `Rampa: ${nRamp} ponto(s) com altura própria; o topo é interpolado entre eles.` : "Rampa: clique num ponto da forma para dar uma altura só para ele; o topo inclina entre os pontos.");
+    const ptHtml = ptOk && node
+      ? `<div class="row"><label>${advHole ? `Profundidade no ponto ${ni + 1}` : `Altura do ponto ${ni + 1}`} <span class="unit">(mm)</span>${tipI("Vazio = usa o valor da forma.")}</label><input type="number" id="sPtH" step="0.5" ${advHole ? 'min="0"' : ""} placeholder="${ptDef}" value="${node.h != null && node.h !== "" ? node.h : ""}"></div>
+        <div class="btns"><button id="sPtClear">${advHole ? "Usar a profundidade da forma" : "Usar a altura da forma"}</button>${nRamp ? `<button id="sRampClear">Tirar a rampa (todos)</button>` : ""}</div>`
+      : nRamp ? `<div class="btns"><button id="sRampClear">Tirar a rampa (todos)</button></div>` : "";
+    // ajustes opcionais: só aparecem ligados (com ×); os desligados ficam no menu "+ Ajuste"
+    const openKey = (k) => sh.id + ":" + k;
+    app.openOpts = app.openOpts || new Set();
+    const OPTS = [
+      { k: "join", l: "Unir com as cópias vizinhas", ok: rel && !sh.adv, on: !!sh.join, set: (v) => { sh.join = v; } },
+      { k: "fit", l: "Encaixar na forma de baixo", h: "Sem folga: o rebaixo/relevo de baixo cresce e engole esta peça; a altura vale a partir do fundo dele.", ok: rel && !sh.adv, on: !!sh.fit, set: (v) => { sh.fit = v; } },
+      { k: "fromEdge", l: "Altura medida a partir da borda", h: "O topo ignora os degraus e o buraco do perfil da face e segue só a concavidade da roda. Desligado, a altura vale a partir da face embaixo.", ok: rel && !sh.flat && drawn, on: !!sh.fromEdge, set: (v) => { sh.fromEdge = v; } },
+      { k: "prof", l: "Perfil próprio", h: "Curva do topo, da ponta de dentro até a de fora.", ok: rel && !sh.flat, on: !!sh.profOn, set: (v) => { sh.profOn = v; }, body: `<div class="pfBox" id="sProfBox"></div>` },
+      { k: "flat", l: sh.height < 0 ? "Fundo plano" : "Topo plano", h: "Não acompanha o que está embaixo.", ok: rel, on: !!sh.flat, set: (v) => { sh.flat = v; } },
+      { k: "flatBase", l: "Ajustar altura da base", ok: rel, on: !!sh.flatBase, set: (v) => { sh.flatBase = v; },
+        body: `<div class="row"><label>Altura da base <span class="unit">(mm)</span>${tipI(sh.flat ? `0 = ponto ${sh.height < 0 ? "mais baixo" : "mais alto"} embaixo, negativo afunda.` : "Negativo afunda o topo inteiro, que continua acompanhando o que está embaixo.")}</label><input type="number" id="sFBaseH" step="0.5" value="${+sh.flatBaseH || 0}"></div><div class="info" id="sFBaseInfo"></div>` },
+      { k: "paint", l: "Pintura própria", h: "Slots só para esta forma, no lugar da pintura automática.", ok: !isFill, on: sh.paint != null || sh.paintWalls != null || sh.paintInside != null || app.openOpts.has(openKey("paint")),
+        set: (v) => { if (v) app.openOpts.add(openKey("paint")); else { app.openOpts.delete(openKey("paint")); sh.paint = null; sh.paintWalls = null; sh.paintInside = null; } },
+        body: `${rel ? paintSel("sPaint", sh.height < 0 ? "Fundo" : "Topo", sh.paint) : ""}${paintSel("sPaintW", "Chanfro / paredes", sh.paintWalls)}${sh.type === "hole" ? paintSel("sPaintIn", "Dentro do furo", sh.paintInside) : ""}` },
+      { k: "keepHub", l: "Preservar parafusos e cubo", h: "Recorta só o que pode: o miolo (cubo, furação e furo central) fica inteiro. As cópias da forma viram uma peça só, então dá para fazer um recorte centrado que pega quase a roda toda. Num furo, desenhe raios numa camada acima atravessando ele para segurar o centro.",
+        ok: !sh.adv && !isFill, on: !!sh.keepHub, set: (v) => { sh.keepHub = v; },
+        body: `<div class="row"><label>Raio preservado <span class="unit">(mm)</span>${tipI("Vazio = automático: furação + folga (num furo, mais o chanfro). O círculo verde tracejado no desenho mostra o miolo que fica.")}</label><input type="number" id="sKeepR" step="1" min="0" placeholder="${Math.round(Wheel.keepHubR(app.state.params, Object.assign({}, sh, { keepR: 0 })))}" value="${+sh.keepR > 0 ? sh.keepR : ""}"></div><div class="warn" id="sKeepWarn" style="display:none"><span>O centro ficou solto: desenhe os raios (Relevo, numa camada acima desta) atravessando o recorte, do miolo até a borda, para segurar ele.</span><button class="mini wIgn" id="sKeepIgn">Ignorar</button></div>` },
+      { k: "avoid", l: "Contornar parafusos", ok: !sh.adv && !isFill, on: !!sh.avoidLugs, set: (v) => { sh.avoidLugs = v; },
+        body: `<div class="row"><label>Folga em volta do furo <span class="unit">(mm)</span></label><input type="number" id="sGap" step="0.5" min="0" value="${sh.lugGap == null ? 4 : sh.lugGap}"></div>` },
+    ].filter(o => o.ok);
+    const onOpts = OPTS.filter(o => o.on), offOpts = OPTS.filter(o => !o.on);
+    // caixa "Ajustes": os ligados sempre à mostra (chave + campos deles); os desligados só com a caixa aberta
+    const optRow = (o) => `<div class="row"><label>${o.l}${tipI(o.h)}</label><input type="checkbox" data-opt="${o.k}" ${o.on ? "checked" : ""}></div>${o.on && o.body ? `<div class="optBody">${o.body}</div>` : ""}`;
+    const optOpen = !!app.optsOpen;
+    const optHtml = OPTS.length ? `<div class="optBox${optOpen ? " open" : ""}">
+      <button id="sOptAdd" class="optToggle"><span>Ajustes</span>${onOpts.length ? `<span class="cnt">${onOpts.length}</span>` : ""}<i class="chev"></i></button>
+      ${onOpts.map(optRow).join("")}
+      ${optOpen ? `${onOpts.length && offOpts.length ? `<div class="pfSep"></div>` : ""}${offOpts.map(optRow).join("")}` : ""}</div>` : "";
+    el.innerHTML = `<h3><span class="ttl">Forma selecionada</span>${tipI(`${sh.nodes.length} pontos · arraste pontos e alças no desenho · [ e ] giram 1° (Shift 15°)`)}</h3>
       <div class="row"><label>Nome</label><input type="text" id="sName" value="${(sh.name || "").replace(/"/g, "&quot;")}"></div>
-      <div class="row"><label>Tipo</label><select id="sType">
+      <div class="row"><label>Tipo${isFill ? tipI("Tampar: onde esta forma passa, as formas de camadas abaixo dela somem e a face volta ao nível de base. As bordas novas do recorte ganham o chanfro da própria forma de baixo.") : ""}</label><select id="sType">
         <option value="hole" ${sh.type === "hole" ? "selected" : ""}>Furo (vazado)</option>
-        <option value="relief" ${sh.type === "relief" ? "selected" : ""}>Relevo / rebaixo</option>
+        <option value="relief" ${rel ? "selected" : ""}>Relevo / rebaixo</option>
         <option value="fill" ${isFill ? "selected" : ""}>Tampar (devolve a face)</option></select></div>
-      <div class="row"><label>Camada <span class="unit">(maior cobre as menores)</span></label><span class="stepper"><button id="sLayerDn">−</button><input type="number" id="sLayer" step="1" value="${Math.round(+sh.layer || 0)}"><button id="sLayerUp">+</button></span></div>
-      ${circ ? `<div class="row"><label>Ø do círculo <span class="unit">(mm)</span></label><input type="number" id="sCircD" step="0.5" min="0.5" value="${+(2 * circ.r).toFixed(2)}"></div>
-      <div class="row"><label>Centro X <span class="unit">(mm)</span></label><input type="number" id="sCircX" step="0.5" value="${+circ.cx.toFixed(2)}"></div>
-      <div class="row"><label>Centro Y <span class="unit">(mm)</span></label><input type="number" id="sCircY" step="0.5" value="${+circ.cy.toFixed(2)}"></div>` : ""}
-      ${isFill ? `<div class="info">Tampar: onde esta forma passa, as formas de camadas <b>abaixo</b> dela somem e a face volta ao nível de base. As bordas novas do recorte ganham o chanfro da própria forma de baixo.</div>` : ""}
-      ${rampHtml}
-      ${sh.type === "relief" ? `<div class="row"><label>Altura <span class="unit">(mm, + sobe, − rebaixa)</span></label><input type="number" id="sH" step="0.5" value="${sh.height}"></div>` : ""}
-      ${isFill ? "" : sh.adv ? `<div class="info adv"><b>Edição avançada.</b> <span style="color:#ff6b6b">Vermelho</span> = ${sh.type === "hole" ? "o buraco" : sh.height >= 0 ? "o topo do relevo" : "o fundo da cavidade"};
-        <span style="color:#ff8a3d">laranja</span> = onde o chanfro começa. O chanfro preenche o espaço entre os dois: mais largo = mais suave.
-        Arraste os pontos de qualquer um dos dois contornos.</div>
-        ${sh.type === "hole" ? `<div class="row"><label>Profundidade do chanfro <span class="unit">(mm)</span></label><input type="number" id="sDepth" step="0.5" min="0" value="${sh.chamferDepth == null ? (sh.chamfer || 3) : sh.chamferDepth}"></div>` : ""}
-        <div class="btns"><button id="sRedrawIn">Redesenhar ${sh.type === "hole" ? "buraco" : sh.height >= 0 ? "topo" : "fundo"}</button><button id="sRedrawOut">Redesenhar borda do chanfro</button></div>
-        <div class="btns"><button id="sSimple">Voltar ao simples</button></div>`
-      : `<div class="row"><label>Chanfro <span class="unit">(mm)</span></label><input type="number" id="sC" step="0.5" min="0" value="${sh.chamfer}"></div>
-        <div class="btns"><button id="sAdv" title="Desenhar o contorno exato onde o chanfro começa">Edição avançada do chanfro</button></div>`}
-      ${sh.type === "relief" && !sh.adv ? `
-      <div class="row"><label>Unir com as cópias vizinhas</label><input type="checkbox" id="sJoin" ${sh.join ? "checked" : ""}></div>` : ""}
-      ${sh.type === "relief" && !sh.adv ? `<div class="row"><label>Encaixar na forma de baixo <span class="unit">(sem folga: o rebaixo/relevo de baixo cresce e engole esta peça; a altura vale a partir do fundo dele)</span></label><input type="checkbox" id="sFit" ${sh.fit ? "checked" : ""}></div>` : ""}
-      ${sh.type === "relief" ? `<div class="row"><label>${sh.height < 0 ? "Fundo plano" : "Topo plano"} <span class="unit">(não acompanha o que está embaixo)</span></label><input type="checkbox" id="sFlat" ${sh.flat ? "checked" : ""}></div>` : ""}
-      ${sh.type === "relief" ? `<div class="row"><label>Ajustar altura da base</label><input type="checkbox" id="sFBase" ${sh.flatBase ? "checked" : ""}></div>` : ""}
-      ${sh.type === "relief" && sh.flatBase ? `<div class="row"><label>Altura da base <span class="unit">${sh.flat ? `(mm; 0 = ponto ${sh.height < 0 ? "mais baixo" : "mais alto"} embaixo, negativo afunda)` : "(mm; negativo afunda o topo inteiro, que continua acompanhando o que está embaixo)"}</span></label><input type="number" id="sFBaseH" step="0.5" value="${+sh.flatBaseH || 0}"></div>
-      <div class="info" id="sFBaseInfo"></div>` : ""}
-      ${isFill ? "" : `${sh.type === "relief" ? paintSel("sPaint", sh.height < 0 ? "Pintura do fundo" : "Pintura do topo", sh.paint) : ""}
-        ${paintSel("sPaintW", "Pintura do chanfro / paredes", sh.paintWalls)}
-        ${sh.type === "hole" ? paintSel("sPaintIn", "Pintura de dentro do furo", sh.paintInside) : ""}`}
-      ${!sh.adv && !isFill ? `<div class="row"><label>Contornar parafusos</label><input type="checkbox" id="sAvoid" ${sh.avoidLugs ? "checked" : ""}></div>` : ""}
-      ${sh.avoidLugs && !sh.adv ? `<div class="row"><label>Folga em volta do furo <span class="unit">(mm)</span></label><input type="number" id="sGap" step="0.5" min="0" value="${sh.lugGap == null ? 4 : sh.lugGap}"></div>` : ""}
+      <div class="row"><label>Camada${tipI("A maior cobre as menores.")}</label><span class="stepper"><button id="sLayerDn">−</button><input type="number" id="sLayer" step="1" value="${Math.round(+sh.layer || 0)}"><button id="sLayerUp">+</button></span></div>
+      ${circ ? `<div class="row wide"><label>Círculo <span class="unit">(mm)</span>${tipI("Diâmetro, centro X e centro Y.")}</label><span class="combo"><span class="unit">Ø</span><input type="number" id="sCircD" step="0.5" min="0.5" value="${+(2 * circ.r).toFixed(2)}"><span class="unit">X</span><input type="number" id="sCircX" step="0.5" value="${+circ.cx.toFixed(2)}"><span class="unit">Y</span><input type="number" id="sCircY" step="0.5" value="${+circ.cy.toFixed(2)}"></span></div>` : ""}
+      ${rel ? `<div class="row"><label>Altura <span class="unit">(mm)</span>${tipI("+ sobe, − rebaixa. " + rampTip)}</label><input type="number" id="sH" step="0.5" value="${sh.height}"></div>` : ""}
+      ${ptHtml}
+      ${isFill ? "" : sh.adv ? `<div class="optHd advHd"><span>Edição avançada do chanfro${tipI(`Vermelho = ${sh.type === "hole" ? "o buraco" : sh.height >= 0 ? "o topo do relevo" : "o fundo da cavidade"}; laranja = onde o chanfro começa. O chanfro preenche o espaço entre os dois: mais largo = mais suave. Arraste os pontos de qualquer um dos dois contornos.`)}</span><button id="sSimple" class="optX" title="Voltar ao simples">×</button></div>
+        ${sh.type === "hole" ? `<div class="row"><label>Profundidade do chanfro <span class="unit">(mm)</span>${tipI(rampTip)}</label><input type="number" id="sDepth" step="0.5" min="0" value="${sh.chamferDepth == null ? (sh.chamfer || 3) : sh.chamferDepth}"></div>
+        ${sh.subNodes ? `<div class="row"><label>Rampa extra no buraco <span class="unit">(mm)</span>${tipI("Profundidade a mais que o chanfro, na beira do buraco.")}</label><input type="number" id="sSubA" step="0.5" min="0" value="${sh.subDepth == null ? 4 : sh.subDepth}"></div>
+        <div class="btns"><button id="sSubDraw">Redesenhar rampa extra</button><button id="sSubDel">Tirar rampa extra</button></div>` : `<div class="btns"><button id="sSubDraw">Desenhar rampa extra</button><span class="btip">${tipI("Rampa extra (amarelo): desenhe uma área que encoste ou passe por cima do buraco, dentro do laranja. Ali a superfície vira uma rampa que desce da linha amarela (quina viva, na altura do chanfro) até o buraco, mais fundo que o chanfro. Não precisa dar a volta no buraco.")}</span></div>`}` : ""}
+        <div class="btns"><button id="sRedrawIn">Redesenhar ${sh.type === "hole" ? "buraco" : sh.height >= 0 ? "topo" : "fundo"}</button><button id="sRedrawOut">Redesenhar borda do chanfro</button></div>`
+      : `<div class="row"><label>Chanfro <span class="unit">(mm)</span></label><span class="inbtn"><input type="number" id="sC" step="0.5" min="0" value="${sh.chamfer}"><button id="sAdv" class="mini" title="Edição avançada do chanfro: desenhar o contorno exato onde o chanfro começa">Avançado</button></span></div>`}
+      ${optHtml}
       ${rotHtml()}
-      <div class="info">${sh.nodes.length} pontos · arraste pontos e alças no desenho · [ e ] giram 1° (Shift 15°)</div>
       ${sh.group ? `<div class="info" id="sGroupInfo">No grupo <b>${String(sh.group).replace(/</g, "&lt;")}</b>. <button id="sUngroupOne" class="mini">Tirar do grupo</button></div>` : ""}
       <div class="btns"><button id="sDup">Duplicar (Ctrl+D)</button><button id="sDel" class="danger">Apagar</button></div>`;
+    const setOpt = (k, v) => { const o = OPTS.find(x => x.k === k); if (!o) return; o.set(v); rebuildSoon(); commit(); renderShapeSec(); };
+    el.querySelectorAll(".optBox input[data-opt]").forEach(c => { c.onchange = () => setOpt(c.dataset.opt, c.checked); });
+    if ($("sOptAdd")) $("sOptAdd").onclick = () => { app.optsOpen = !app.optsOpen; renderShapeSec(); };
     $("sName").oninput = (e) => { sh.name = e.target.value; saveSoon(); };
     if (circ) {
       // refaz o círculo (contorno de dentro); no modo avançado a borda do chanfro anda junto com o centro
@@ -359,7 +426,7 @@
         const d = +$("sCircD").value, x = +$("sCircX").value, y = +$("sCircY").value;
         if (!(d > 0) || !isFinite(x) || !isFinite(y)) return;
         const dx = x - circ.cx, dy = y - circ.cy;
-        if (sh.outerNodes) for (const n of sh.outerNodes) { n.x += dx; n.y += dy; }
+        for (const n of (sh.outerNodes || []).concat(sh.subNodes || [])) { n.x += dx; n.y += dy; }
         sh.nodes = WS.Editor.circleNodes(x, y, d / 2);
         circ.cx = x; circ.cy = y; circ.r = d / 2;
         editor.selNode = -1;
@@ -386,6 +453,7 @@
     if ($("sRampClear")) $("sRampClear").onclick = () => { sh.nodes.forEach(n => { n.h = null; }); rebuildSoon(); commit(); renderShapeSec(); };
     if ($("sH")) { $("sH").oninput = (e) => { const v = +e.target.value; if (isFinite(v)) { sh.height = v; rebuildSoon(); } }; $("sH").onchange = commit; }
     if ($("sC")) { $("sC").oninput = (e) => { const v = +e.target.value; if (isFinite(v) && v >= 0) { sh.chamfer = v; rebuildSoon(); } }; $("sC").onchange = commit; }
+    if ($("sSubA")) { $("sSubA").oninput = (e) => { const v = +e.target.value; if (isFinite(v) && v >= 0) { sh.subDepth = v; rebuildSoon(); } }; $("sSubA").onchange = commit; }
     if ($("sDepth")) { $("sDepth").oninput = (e) => { const v = +e.target.value; if (isFinite(v) && v >= 0) { sh.chamferDepth = v; rebuildSoon(); } }; $("sDepth").onchange = commit; }
     if ($("sAdv")) $("sAdv").onclick = () => {
       sh.outerNodes = offsetNodes(sh.nodes, Math.max(4, 2 * (+sh.chamfer || 2)));
@@ -397,19 +465,18 @@
     const redraw = (which) => { app.penTarget = { id: sh.id, which }; app.setTool("pen"); $("c2d").focus(); };
     if ($("sRedrawIn")) $("sRedrawIn").onclick = () => redraw("inner");
     if ($("sRedrawOut")) $("sRedrawOut").onclick = () => redraw("outer");
+    if ($("sSubDraw")) $("sSubDraw").onclick = () => redraw("sub");
+    if ($("sSubDel")) $("sSubDel").onclick = () => { delete sh.subNodes; editor.selPath = 0; editor.selNode = -1; commit(); rebuildSoon(); renderShapeSec(); };
     if ($("sPaint")) $("sPaint").onchange = (e) => { sh.paint = e.target.value === "auto" ? null : +e.target.value; rebuildSoon(); commit(); };
-    if ($("sFlat")) $("sFlat").onchange = (e) => { sh.flat = e.target.checked; rebuildSoon(); commit(); renderShapeSec(); };
-    if ($("sFBase")) $("sFBase").onchange = (e) => { sh.flatBase = e.target.checked; rebuildSoon(); commit(); renderShapeSec(); };
+    if ($("sProfBox")) WS.ProfileEd.mount($("sProfBox"), app, { change: () => rebuildSoon(true), commit: () => { commit(); rebuildSoon(); } }, WS.ProfileEd.shapeCfg(app, sh));
     if ($("sFBaseH")) {
       $("sFBaseH").oninput = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { sh.flatBaseH = v; rebuildSoon(); } };
       $("sFBaseH").onchange = () => commit();
     }
-    flatBaseInfo();
+    flatBaseInfo(); keepWarn();
     if ($("sPaintW")) $("sPaintW").onchange = (e) => { sh.paintWalls = e.target.value === "auto" ? null : +e.target.value; rebuildSoon(); commit(); };
     if ($("sPaintIn")) $("sPaintIn").onchange = (e) => { sh.paintInside = e.target.value === "auto" ? null : +e.target.value; rebuildSoon(); commit(); };
-    if ($("sJoin")) $("sJoin").onchange = (e) => { sh.join = e.target.checked; rebuildSoon(); commit(); };
-    if ($("sFit")) $("sFit").onchange = (e) => { sh.fit = e.target.checked; rebuildSoon(); commit(); };
-    if ($("sAvoid")) $("sAvoid").onchange = (e) => { sh.avoidLugs = e.target.checked; rebuildSoon(); commit(); renderShapeSec(); };
+    if ($("sKeepR")) { $("sKeepR").oninput = (e) => { const t = e.target.value.trim(), v = +t; if (t === "") delete sh.keepR; else if (isFinite(v) && v >= 0) sh.keepR = v; else return; rebuildSoon(); editor.dirty = true; }; $("sKeepR").onchange = commit; }
     if ($("sGap")) { $("sGap").oninput = (e) => { const v = +e.target.value; if (isFinite(v) && v >= 0) { sh.lugGap = v; rebuildSoon(); } }; $("sGap").onchange = commit; }
     $("sDup").onclick = () => app.duplicate();
     $("sDel").onclick = () => app.deleteSelection();
@@ -447,6 +514,14 @@
   // ---------------------------------------------------------------- geração
   let timer = 0, lastRes = null;
   // desnível do que está embaixo da forma de topo plano selecionada (ajuda a escolher a altura da base)
+  // aviso dentro do ajuste "Preservar parafusos e cubo": furo que ainda soltaria o centro (faltam os raios).
+  // "Ignorar" esconde este aviso aqui e na lista de Avisos (lembrado pelo texto do aviso)
+  function keepWarn() {
+    const el = $("sKeepWarn"); if (!el) return;
+    const w = lastRes && lastRes.warnings.find(x => x.id === editor.sel && /centro ficou solto/.test(x.text));
+    el.style.display = w && !ignored.has(w.text) ? "" : "none";
+    $("sKeepIgn").onclick = () => { if (!w) return; ignored.add(w.text); saveIgnored(); rebuild(); };
+  }
   function flatBaseInfo() {
     const el = $("sFBaseInfo"), sh = el && app.state.shapes.find(s => s.id === editor.sel);
     if (!el || !sh) return;
@@ -470,7 +545,7 @@
       return;
     }
     lastRes = res;
-    flatBaseInfo();
+    flatBaseInfo(); keepWarn();
     showMeshes();
     app.lastOutlines = res.outlines || [];
     const f = Wheel.stats(res.face), b = Wheel.stats(res.barrel), x = Wheel.stats(res.misc);
@@ -480,14 +555,25 @@
       (closed ? `<span class="ok">malha fechada, sem costuras</span>` : `<span class="bad">${f.open + b.open + x.open} bordas abertas</span>`) +
       ` · ${Math.round(performance.now() - t0)} ms` + (prev !== app.state.params ? ` · <span class="dim">prévia leve (solte para a qualidade escolhida)</span>` : "");
     editor.dirty = true;
-    app.lastWarnIds = res.warnings.filter(w => !w.soft).map(w => w.id); // avisos "soft" não tracejam a forma
-    const ws = $("warnSec");
-    if (ws) {
-      const uniq = [...new Set(res.warnings.map(w => w.text))];
-      ws.innerHTML = uniq.length ? `<h3>Avisos</h3>` + uniq.map(t => `<div class="warn">⚠ ${t}</div>`).join("") : "";
-      ws.style.display = uniq.length ? "" : "none";
-    }
+    app.lastWarnIds = res.warnings.filter(w => !w.soft && !ignored.has(w.text)).map(w => w.id); // avisos "soft" não tracejam a forma
+    showWarnings(res);
     updateInfo();
+  }
+  // avisos ignorados (botão "Ignorar" no ajuste da forma): somem da lista e a forma deixa de ficar tracejada de
+  // vermelho; lembrados no navegador pelo texto do aviso. "Mostrar ignorados" traz de volta os da roda atual.
+  const IGN = "ps-wheel-studio-ignored";
+  let ignored;
+  try { ignored = new Set(JSON.parse(localStorage.getItem(IGN) || "[]")); } catch (e) { ignored = new Set(); }
+  const saveIgnored = () => { try { localStorage.setItem(IGN, JSON.stringify([...ignored].slice(-300))); } catch (e) { /* sem storage */ } };
+  function showWarnings(res) {
+    const ws = $("warnSec");
+    if (!ws) return;
+    const all = [...new Set(res.warnings.map(w => w.text))];
+    const vis = all.filter(t => !ignored.has(t)), hid = all.length - vis.length;
+    ws.innerHTML = all.length ? `<h3><span class="ttl">Avisos</span></h3>` + vis.map(t => `<div class="warn"><span>⚠ ${t}</span></div>`).join("")
+      + (hid ? `<button id="wShow" class="mini wShow">Mostrar ignorados (${hid})</button>` : "") : "";
+    ws.style.display = all.length ? "" : "none";
+    if ($("wShow")) $("wShow").onclick = () => { all.forEach(t => ignored.delete(t)); saveIgnored(); rebuild(); };
   }
 
   // cores de prévia de cada slot (só para ver no app; no jogo a cor vem da pintura escolhida lá)
@@ -599,7 +685,7 @@
     return sh;
   };
   const refreshSel = () => { rebuildSoon(); renderShapeSec(); if ($("elemSec")) renderElements(); updateTabCount(); };
-  const updateTabCount = () => { const b = document.querySelector('.tabs [data-tab="elements"]'); if (b) b.textContent = `Elementos (${app.state.shapes.length})`; };
+  const updateTabCount = () => { const b = document.querySelector('.tabs [data-tab="shape"] .cnt'); if (b) b.textContent = app.state.shapes.length; };
   const newGroupName = () => {
     const used = new Set(app.state.shapes.map(s => s.group).filter(Boolean));
     const g = WS.I18n.lang === "en" ? "Group " : "Grupo ";
@@ -613,7 +699,7 @@
     app.state.shapes.pop();
     c.id = id; c.name = (sh.name || "Forma") + (WS.I18n.lang === "en" ? " copy" : " cópia");
     const mv = (n) => { n.x += 10; n.y -= 10; };
-    c.nodes.forEach(mv); if (c.outerNodes) c.outerNodes.forEach(mv);
+    c.nodes.forEach(mv); if (c.outerNodes) c.outerNodes.forEach(mv); if (c.subNodes) c.subNodes.forEach(mv);
     if (group) c.group = group; else delete c.group;
     app.state.shapes.push(c);
     return c;
@@ -642,20 +728,22 @@
     }
     const a = (deg * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
     const rv = (x, y) => [x * c - y * sn, x * sn + y * c];
-    for (const s of list) for (const n of s.nodes.concat(s.outerNodes || [])) {
+    for (const s of list) for (const n of s.nodes.concat(s.outerNodes || [], s.subNodes || [])) {
       [n.x, n.y] = rv(n.x - cx, n.y - cy); n.x += cx; n.y += cy;
       [n.ix, n.iy] = rv(n.ix || 0, n.iy || 0); [n.ox, n.oy] = rv(n.ox || 0, n.oy || 0);
     }
     commit(); rebuildSoon();
   };
-  const rotHtml = () => `<div class="row"><label>Girar <span class="unit">(°, + anti-horário)</span></label><select id="rPivot">
-      <option value="sel" ${app.rotPivot !== "wheel" ? "selected" : ""}>em volta dela</option><option value="wheel" ${app.rotPivot === "wheel" ? "selected" : ""}>em volta do centro da roda</option></select></div>
-    <div class="rot"><button data-r="-15">−15</button><button data-r="-1">−1</button><button data-r="-0.1">−0,1</button>
-      <input type="number" id="rDeg" step="0.5" placeholder="°"><button data-r="0.1">+0,1</button><button data-r="1">+1</button><button data-r="15">+15</button></div>`;
+  // girar: − / + giram 1° (Shift 15°, Alt 0,1°); digitar um ângulo e Enter gira esse tanto
+  const rotHtml = () => `<div class="row"><label>Girar <span class="unit">(°)</span>${tipI("− e + giram 1° (Shift 15°, Alt 0,1°). Digite um ângulo e Enter para girar esse tanto (+ = anti-horário). Teclas [ e ] também giram.")}</label><span class="stepper"><button id="rDn">−</button><input type="text" id="rDeg" placeholder="°"><button id="rUp">+</button></span></div>
+    <div class="row"><label>Em volta</label><select id="rPivot">
+      <option value="sel" ${app.rotPivot !== "wheel" ? "selected" : ""}>dela mesma</option><option value="wheel" ${app.rotPivot === "wheel" ? "selected" : ""}>do centro da roda</option></select></div>`;
   const bindRot = () => {
     if (!$("rPivot")) return;
     $("rPivot").onchange = (e) => { app.rotPivot = e.target.value; };
-    document.querySelectorAll(".rot [data-r]").forEach(b => { b.onclick = () => app.rotateSelection(+b.dataset.r); });
+    const st = (e) => (e.shiftKey ? 15 : e.altKey ? 0.1 : 1);
+    $("rDn").onclick = (e) => app.rotateSelection(-st(e));
+    $("rUp").onclick = (e) => app.rotateSelection(st(e));
     $("rDeg").onkeydown = (e) => { if (e.key === "Enter") { const v = parseFloat(String(e.target.value).replace(",", ".")); if (isFinite(v)) app.rotateSelection(v); e.target.value = ""; } };
   };
   app.group = () => {
@@ -678,7 +766,10 @@
     commit(); refreshSel();
   };
   app.onChange = (isCommit) => { rebuildSoon(!isCommit); if (isCommit) { commit(); renderShapeSec(); if ($("elemSec")) renderElements(); updateTabCount(); } };
-  app.onSelect = () => { renderShapeSec(); if ($("elemSec")) renderElements(); };
+  app.onSelect = () => {
+    if (editor.sel && app.panelTab !== "shape") { app.panelTab = "shape"; buildPanel(); return; }
+    renderShapeSec(); if ($("elemSec")) renderElements();
+  };
   app.onImage = (end) => { if (end) { buildPanel(); saveSoon(); } };
   // calibração da foto: o círculo ajustado aos pontos clicados vira o diâmetro alvo, centrado na origem
   app.calib = {
@@ -728,6 +819,25 @@
   app.setTool("select");
   setTimeout(() => editor.fit(), 0);
 
+  // nome da roda (cabeçalho): vai no nome dos arquivos
+  $("hName").oninput = (e) => { app.state.params.wheelName = e.target.value; saveSoon(); };
+  $("hName").onchange = () => commit();
+  // qualidade da malha na barra do 3D
+  document.querySelectorAll("[data-q]").forEach(b => (b.onclick = () => {
+    const p = app.state.params; p.meshQuality = b.dataset.q; Object.assign(p, Wheel.QUALITY[b.dataset.q]);
+    commit(); buildPanel(); rebuild();
+  }));
+  // caixa da dica ⓘ (uma só, presa à tela: não é cortada pela rolagem do painel)
+  const tipBox = document.createElement("div"); tipBox.id = "tipBox"; document.body.appendChild(tipBox);
+  document.addEventListener("mouseover", (e) => {
+    const t = e.target.closest && e.target.closest(".tip");
+    if (!t) { tipBox.style.display = "none"; return; }
+    tipBox.textContent = t.getAttribute("data-tip"); tipBox.style.display = "block";
+    const rc = t.getBoundingClientRect(), w = tipBox.offsetWidth, h = tipBox.offsetHeight;
+    let x = Math.min(window.innerWidth - w - 8, Math.max(8, rc.left + rc.width / 2 - w / 2)), y = rc.bottom + 6;
+    if (y + h > window.innerHeight - 8) y = rc.top - h - 6;
+    tipBox.style.left = x + "px"; tipBox.style.top = y + "px";
+  });
   $("bNew").onclick = () => {
     if (!confirm(WS.I18n.t("Começar um projeto novo? (o atual some se não estiver salvo)"))) return;
     loadProject({ params: Wheel.DEFAULTS, shapes: [] });
