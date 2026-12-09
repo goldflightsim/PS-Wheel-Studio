@@ -208,6 +208,7 @@
 
   function collectItems(p, d, shapes, warnings, fns) {
     const N = p.spokes, items = [];
+    const holeCutters = new Map(); // id do relevo que recorta uma janela -> folga usada (mm)
     const lim = d.Rface - p.edgeChamfer - 0.5;
     const cs = Math.max(8, p.circleSegs | 0);
     const disc = G.circle(0, 0, lim, Math.max(cs * 3, Math.ceil((2 * Math.PI * lim) / Math.max(2, p.sampleStep * 1.5))));
@@ -302,15 +303,85 @@
       if (clipped) { modified = true; warnings.push({ id: sh.id, soft: true, text: `"${nm}" passava da borda da face: foi cortada na borda.` }); }
       entries.push({ sh, nm, regions, heightF, modified, layer: Math.round(+sh.layer || 0), chamfer: Math.max(0, +sh.chamfer || 0) });
     }
+    // "Encaixar na forma de baixo": o relevo/rebaixo de baixo cresce e engole a peça (união, sem folga).
+    // A peça vira filha dele, um pouco recuada (0,3 mm + chanfro) da borda nova; nessa faixa a forma de
+    // baixo fica na altura do topo da peça, então a parede dela desce direto até a peça (ver level()).
+    for (const o of entries) {
+      if (o.sh.type !== "relief" || !o.sh.fit || o.sh.adv) continue;
+      const oTop = (+o.sh.height || 0) + (o.sh.flatBase ? +o.sh.flatBaseH || 0 : 0);
+      for (const e of entries) {
+        if (e === o || e.sh.type !== "relief" || e.sh.adv || e.layer >= o.layer) continue;
+        let hit = false;
+        const next = [];
+        for (const r of e.regions) {
+          const pieces = o.regions.filter(R => bbOverlap(bbox(r.outer), bbox(R.outer)) && G.polysCross(r.outer, R.outer));
+          if (!pieces.length) { next.push(r); continue; }
+          hit = true;
+          const U = G.regions(G.boolean("union", [r.outer], pieces.map(R => G.ccw(R.outer.slice()))));
+          // nos pontos onde a borda da peça encontra a borda do rebaixo o nível salta (topo da peça → fundo):
+          // põe pontos colados (0,05 mm) dos dois lados, para o degrau ficar em pé e não virar uma rampa torta
+          for (const u of U) {
+            const P = u.outer, out = [];
+            const onA = (q) => G.distToPoly(q, r.outer) < 1e-3, onB = (q) => pieces.some(R => G.distToPoly(q, R.outer) < 1e-3);
+            for (let i = 0; i < P.length; i++) {
+              const q = P[i], pv = P[(i - 1 + P.length) % P.length], nx = P[(i + 1) % P.length];
+              const junc = onA(q) && onB(q);
+              const at = (b) => { const L = Math.hypot(b[0] - q[0], b[1] - q[1]), s = Math.min(0.05, L / 3) / (L || 1); return [q[0] + (b[0] - q[0]) * s, q[1] + (b[1] - q[1]) * s]; };
+              if (junc) out.push(at(pv));
+              out.push(q);
+              if (junc) out.push(at(nx));
+            }
+            u.outer = out;
+          }
+          for (const u of U) next.push({ outer: u.outer, holes: r.holes.filter(h => G.pointInPoly(h[0], u.outer)).concat(u.holes) });
+          for (const R of pieces) { R.fitInto = U.map(u => u.outer); (e.fit = e.fit || []).push({ poly: R.outer, o: oTop }); }
+        }
+        if (hit) { e.regions = next; e.modified = true; (o.fitSet = o.fitSet || new Set()).add(e); }
+      }
+      if (!o.fitSet) continue;
+      // a peça fica dentro da forma nova, recuada da borda dela
+      const back = 0.3 + Math.min(2, Math.max(...[...o.fitSet].map(e => e.chamfer || 0)));
+      for (const e of o.fitSet) e.fitBack = Math.max(e.fitBack || 0, back);
+      o.regions = o.regions.flatMap(R => {
+        if (!R.fitInto) return [R];
+        const inner = R.fitInto.map(u => G.ccw(G.chamferRing(G.ccw(u), -back).pts));
+        return G.regions(G.boolean("inter", [G.ccw(R.outer.slice())], inner)).map(x => {
+          // pontos extras onde a borda da peça sai da faixa da borda da forma de baixo: a parede da peça
+          // passa de altura zero (colada na borda) para a altura toda num trecho curto, sem cunha
+          const near = (q) => R.fitInto.some(u => G.distToPoly(q, u) <= back + 0.05);
+          const Q = x.outer, out = [];
+          for (let i = 0; i < Q.length; i++) {
+            const a = Q[i], b = Q[(i + 1) % Q.length];
+            out.push(a);
+            if (near(a) !== near(b)) {
+              const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+              for (const d of [0.1, 0.3]) if (d < L / 2) {
+                const s = near(a) ? d / L : 1 - d / L;
+                if (near(a)) out.push([a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s]);
+                else { out.splice(out.length, 0, [a[0] + (b[0] - a[0]) * (1 - (0.4 - d) / L), a[1] + (b[1] - a[1]) * (1 - (0.4 - d) / L)]); }
+              }
+            }
+          }
+          x.outer = out;
+          return Object.assign(x, { fitted: true });
+        });
+      });
+    }
     // camadas: uma forma numa camada acima cobre as de baixo onde passa. "Tampar" só devolve a face
     // ao nível de base; as outras recortam a de baixo com uma folga para as paredes não se tocarem.
     for (const e of entries) {
       if (e.sh.type === "fill") continue;
       for (const o of entries) {
         if (o === e || o.layer <= e.layer) continue;
+        if (o.fitSet && o.fitSet.has(e)) continue; // encaixada: já virou parte dela
         const isFill = o.sh.type === "fill";
         for (const R of o.regions) {
           const gap = isFill ? 0 : 0.6 + (e.sh.type === "hole" ? e.chamfer : 0) + (o.sh.type === "hole" ? o.chamfer : 0);
+          // relevo afundado (topo abaixo da face) recortando uma janela: guarda a janela original e a folga;
+          // a faixa entre os dois desce para a altura do topo do relevo (ver hFace mais abaixo)
+          let sunk = false;
+          // (dentro de um rebaixo/relevo vale qualquer altura: isso é decidido depois, quando o pai é conhecido)
+          if (e.sh.type === "hole" && o.sh.type === "relief" && !o.sh.flat && !o.sh.adv) sunk = true;
           const cut = G.ccw(gap > 0 ? G.chamferRing(R.outer, gap).pts : R.outer), bbC = bbox(cut);
           const next = [];
           for (const r of e.regions) {
@@ -320,6 +391,12 @@
             const contains = !cross && G.pointInPoly(cut[0], r.outer);
             if (!cross && !inside && !(isFill && contains)) { next.push(r); continue; }
             e.modified = true;
+            if (sunk) {
+              let hc = holeCutters.get(o.sh.id);
+              if (!hc) holeCutters.set(o.sh.id, (hc = { gap: 0, holes: [] }));
+              hc.gap = Math.max(hc.gap, gap);
+              hc.holes.push({ poly: r.outer, b: bbox(r.outer) });
+            }
             if (inside) continue; // coberta inteira
             next.push(...G.regions(G.boolean("diff", [r.outer], [cut].concat(r.holes.map(h => G.ccw(h.slice()))))));
           }
@@ -355,7 +432,7 @@
           warnings.push({ id: sh.id, text: `"${nm}": esse furo separaria o centro da roda do resto: ignorado.` });
           continue;
         }
-        items.push(Object.assign({}, base, { poly: r.outer }));
+        items.push(Object.assign({}, base, { poly: r.outer, fitPieces: e.fit || null, fitBack: e.fitBack || 0, fitBase: !!r.fitted }));
         for (const h of r.holes) {
           // buraco num relevo (ex.: anel): volta ao nível de baixo, com a parede dentro do relevo
           let hp = h;
@@ -411,6 +488,26 @@
       it.parent = parent;
     }
     for (const it of ok) if (it.type !== "relief") prepHole(it, p);
+    // dois furos perto demais: os chanfros (que crescem para fora) se sobrepõem e a face entre eles quebra
+    // (bordas abertas). Diminui os dois chanfros na mesma proporção, deixando 0,4 mm de face entre eles.
+    {
+      const hs = ok.filter(it => it.type === "hole" && !it.adv && !it.isLug && it.ch > 0);
+      const bb = new Map(hs.map(h => [h, bbox(h.poly)]));
+      const fixed = new Set();
+      for (let i = 0; i < hs.length; i++) for (let j = i + 1; j < hs.length; j++) {
+        const a = hs[i], b = hs[j], A = bb.get(a), B = bb.get(b), m = a.ch + b.ch + 0.4;
+        if (A[0] - m > B[2] || B[0] - m > A[2] || A[1] - m > B[3] || B[1] - m > A[3]) continue;
+        let d = Infinity;
+        for (const q of a.poly) d = Math.min(d, G.distToPoly(q, b.poly));
+        for (const q of b.poly) d = Math.min(d, G.distToPoly(q, a.poly));
+        if (a.ch + b.ch + 0.4 <= d) continue;
+        const k = Math.max(0, d - 0.4) / (a.ch + b.ch);
+        for (const h of [a, b]) {
+          h.chamfer = h.ch * k; h.off = null; h.outline = null; prepHole(h, p);
+          if (!fixed.has(h.src.id)) { fixed.add(h.src.id); warnings.push({ id: h.src.id, soft: true, text: `Chanfro de "${h.src.name || h.src.id}" diminuído para ${h.ch.toFixed(1)} mm: está perto demais de outro furo e os chanfros se encostariam.` }); }
+        }
+      }
+    }
     seatLugs(p, ok, lim, cs, bandField, warnings);
     // dentro de um relevo avançado, a forma filha fica toda no topo ou toda na faixa do chanfro
     // (na faixa ela acompanha a inclinação do chanfro); cruzar o contorno interno não é suportado
@@ -429,16 +526,109 @@
     // de baixo + altura (relevo) ou do mais baixo + altura (rebaixo); rampa fica relativa a esse plano.
     const DZ = (q) => fns.dishZ(Math.hypot(q[0], q[1]));
     const DZg = (q) => { const e = 0.05; return [(DZ([q[0] + e, q[1]]) - DZ([q[0] - e, q[1]])) / (2 * e), (DZ([q[0], q[1] + e]) - DZ([q[0], q[1] - e])) / (2 * e)]; };
+    // relevo afundado (topo abaixo da face) que recorta uma janela (ex.: aleta cinza grudada no raio):
+    // - do lado da janela, a faixa entre os dois (folga + chanfro da janela) fica na altura do topo do relevo:
+    //   a peça continua plana até a borda e cai na janela só com o chanfro da janela;
+    // - do lado do raio, a face desce até o topo num chanfro reto com a largura do Chanfro da forma
+    //   (0 = largura igual à profundidade). O relevo em si fica sem parede.
+    const cutters = [];
+    for (const it of ok) {
+      if (it.type !== "relief" || it.adv || !it.src || !holeCutters.has(it.src.id) || it.src.flat) continue;
+      const off = it.src.flatBase ? +it.src.flatBaseH || 0 : 0;
+      const L = Math.min(...it.poly.map(q => (it.heightF ? it.heightF(q) : it.height) + off));
+      if (!(L < -1e-3) && !it.parent) continue; // na face só a peça afundada; dentro de um rebaixo/relevo, qualquer uma
+      const hc = holeCutters.get(it.src.id), b = bbox(it.poly);
+      const w = Math.max(0.6, +it.src.chamfer > 0 ? +it.src.chamfer : Math.abs(L)), m = hc.gap + 0.05;
+      const inHole = (q) => hc.holes.some(h => q[0] >= h.b[0] && q[0] <= h.b[2] && q[1] >= h.b[1] && q[1] <= h.b[3] && G.pointInPoly(q, h.poly));
+      cutters.push({ it, L, gap: m, inHole, b: [b[0] - m, b[1] - m, b[2] + m, b[3] + m] });
+      it.cutsHole = true;
+      // contorno de fora da peça: do lado do raio afastado w (o chanfro desce dele até o topo); do lado
+      // da janela fica no lugar (lá a faixa já está na altura do topo). Mesmo número de pontos do contorno.
+      const P = G.ccw(it.poly);
+      it.poly = P;
+      // e não chega perto do chanfro do que sobrou das janelas (nem de outros furos)
+      // (relevos/rebaixos vizinhos também: a borda deles não pode ser cruzada; o pai da peça pode conter o ponto)
+      const others = ok.filter(h => h !== it && h.poly && (h.type === "hole" || h.type === "relief"));
+      const clear = (x) => others.every(h => { const hb = bbox(h.poly), hc = h.type === "hole" ? +h.chamfer || 0 : 0, mg = hc + 1 + w;
+        if (x[0] < hb[0] - mg || x[0] > hb[2] + mg || x[1] < hb[1] - mg || x[1] > hb[3] + mg) return true;
+        if (h.type === "relief" && h === it.parent) return G.pointInPoly(x, h.poly) && G.distToPoly(x, h.poly) > (+h.chamfer || 0) + 0.6; // fora da parede/chanfro do pai
+        return !G.pointInPoly(x, h.poly) && G.distToPoly(x, h.poly) > hc + 0.6; });
+      // confere contra todos os contornos (das outras formas e de dentro do pai); se não couber, tenta menor
+      const outl = ok.filter(h => h !== it && (h.outline || h.poly)).map(h => h.outline || h.poly);
+      it.fringe = null;
+      for (const ww of [w, w / 2, w / 4]) {
+        if (ww < 0.3) break;
+        const O = G.offset(P, ww);
+        const fr = P.map((q, i) => { const mid = [(O[i][0] + q[0]) / 2, (O[i][1] + q[1]) / 2];
+          return inHole(O[i]) || inHole(mid) || !clear(O[i]) || !clear(mid) ? q : O[i]; });
+        if (!G.selfIntersects(fr) && outl.every(o => !G.polysCross(fr, o))) { it.fringe = fr; break; }
+      }
+      it.chamfer = 0; // o chanfro da forma vira a rampa da face em volta (o relevo fica sem parede)
+    }
+    // a faixa entre a peça e a janela recortada fica na superfície onde a janela está (face, ou o fundo de
+    // um rebaixo / topo de um relevo): o desnível vai no "pai" da janela e leva a faixa até o topo da peça
+    const dips = new Map();
+    for (const c of cutters) {
+      const keys = new Set();
+      for (const h of ok) {
+        if (h.type !== "hole" || !h.poly) continue;
+        const hb = bbox(h.poly);
+        if (hb[0] > c.b[2] || hb[2] < c.b[0] || hb[1] > c.b[3] || hb[3] < c.b[1]) continue;
+        if (h.poly.some(q => G.distToPoly(q, c.it.poly) <= c.gap + 0.1)) keys.add(h.parent || null);
+      }
+      for (const k of keys) { if (!dips.has(k)) dips.set(k, []); dips.get(k).push(c); }
+    }
+    const dipFns = new Map();
+    for (const [k, list] of dips) {
+      const raw = (q) => {
+        for (const c of list) {
+          if (q[0] < c.b[0] || q[0] > c.b[2] || q[1] < c.b[1] || q[1] > c.b[3]) continue;
+          const dd = G.pointInPoly(q, c.it.poly) ? 0 : G.distToPoly(q, c.it.poly);
+          if (dd <= c.gap && c.inHole(q)) return hv(level(c.it), q) - (k ? hv(level(k), q) : 0);
+        }
+        return 0;
+      };
+      dipFns.set(k, mkH(raw, (q) => { const e = 0.05; return [(raw([q[0] + e, q[1]]) - raw([q[0] - e, q[1]])) / (2 * e), (raw([q[0], q[1] + e]) - raw([q[0], q[1] - e])) / (2 * e)]; }));
+    }
+    const dipOf = (k) => dipFns.get(k || null) || 0;
+    const hFace = dipOf(null);
+    ok.hFace = hFace;
+    for (const it of ok) if (it.type === "relief" && dipFns.has(it)) it.dip = dipFns.get(it);
     const memo = new Map();
+    // nível de baixo de uma forma: o do pai mais o desnível em volta das peças dentro dele
+    const under = (it) => (it.parent ? hAdd(level(it.parent), dipOf(it.parent)) : hFace);
     const level = (it) => {
-      if (!it) return 0;
+      if (!it) return hFace;
       if (memo.has(it)) return memo.get(it);
       let v;
       const flat = it.type === "relief" && it.src && it.src.flat;
       if (flat && it.isVoid) v = level(it.parent ? it.parent.parent : null); // buraco do anel volta ao nível de baixo
-      else if (!flat) v = hAdd(level(it.parent), own(it));
+      else if (!flat) {
+        // "Altura da base" sem topo plano: o topo continua acompanhando o que está embaixo, só desce (ou sobe)
+        // esse tanto. No chanfro avançado o deslocamento cresce junto com a faixa (0 na borda laranja).
+        const off = it.type === "relief" && it.src && it.src.flatBase ? +it.src.flatBaseH || 0 : 0;
+        let o = own(it);
+        if (off && it.adv && it.T) { const T = it.T, Ht = it.height + off; o = mkH((q) => Ht * T(q), (q) => { const g = T.grad(q); return [Ht * g[0], Ht * g[1]]; }); }
+        else if (off && it.heightF) { const hf = it.heightF; o = mkH((q) => hf(q) + off, (q) => hf.grad(q)); }
+        else if (off) o = it.height + off;
+        if (it.fitBase && it.parent) { level(it.parent); v = hAdd(it.parent._base != null ? it.parent._base : level(it.parent), o); } // peça encaixada: mede do nível normal da forma de baixo
+        else v = hAdd(it.cutsHole ? (it.parent ? level(it.parent) : 0) : under(it), o); // a peça mede a partir do nível normal de baixo
+        if (it.fitPieces && it.type === "relief") {
+          // perto de uma peça encaixada E da borda desta forma, o nível é o topo da peça
+          const base = v, ps = it.fitPieces.filter(f => bbOverlap(bbox(f.poly), bbox(it.poly))), reach = (it.fitBack || (+it.chamfer || 0) + 0.3) + 0.02; // só a faixa entre a borda e a peça recuada
+          it._base = base;
+          if (ps.length) {
+            const raw = (q) => {
+              for (const f of ps) if (G.pointInPoly(q, f.poly) || G.distToPoly(q, f.poly) <= 0.02)
+                if (G.distToPoly(q, it.poly) <= reach) return hv(base, q) + f.o;
+              return hv(base, q);
+            };
+            v = mkH(raw, (q) => { const e = 0.05; return [(raw([q[0] + e, q[1]]) - raw([q[0] - e, q[1]])) / (2 * e), (raw([q[0], q[1] + e]) - raw([q[0], q[1] - e])) / (2 * e)]; });
+          }
+        }
+      }
       else {
-        const base = level(it.parent), H = it.height;
+        const base = under(it), H = it.height;
         const zs = it.poly.map(q => DZ(q) + hv(base, q));
         // "Altura da base" (opcional): desloca o plano de referência (0 = ponto mais alto embaixo no
         // relevo, mais baixo no rebaixo; negativo afunda). Onde o topo fica abaixo do que está embaixo,
@@ -462,7 +652,7 @@
       return v;
     };
     for (const it of ok) {
-      it.hParent = level(it.parent);
+      it.hParent = under(it);
       it.hSelf = it.type === "relief" ? level(it) : it.hParent;
       if (it.parent && it.parent.type !== "relief") it.parent = null;
     }
@@ -938,8 +1128,45 @@
         }
         continue;
       }
+      if (it.type === "relief" && it.fitPieces && it.chamfer > 0 && !it.fringe) {
+        // forma que engoliu uma peça encaixada: na volta de baixo do chanfro o nível salta (topo da peça →
+        // fundo) onde a borda da peça cruza. Põe pares de pontos colados na borda, no pé desses cruzamentos,
+        // para a volta de baixo ter pontos dos dois lados do salto e o degrau ficar em pé.
+        const kids = kidsOf(it);
+        const kidOk = (ring) => kids.every(k => !G.polysCross(ring, k.outline || k.poly) && G.pointInPoly((k.outline || k.poly)[0], ring));
+        const ring = G.chamferRing(it.poly, -it.chamfer, kids.length ? kidOk : null).pts;
+        const P = it.poly, ins = [];
+        const segX = (a, b, c, d) => { const den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]); if (Math.abs(den) < 1e-12) return null;
+          const s = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den, u = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den;
+          return s >= 0 && s <= 1 && u >= 0 && u <= 1 ? [a[0] + s * (b[0] - a[0]), a[1] + s * (b[1] - a[1])] : null; };
+        for (const f of it.fitPieces) {
+          const F = f.poly;
+          for (let i = 0; i < ring.length; i++) for (let k = 0; k < F.length; k++) {
+            const c = segX(ring[i], ring[(i + 1) % ring.length], F[k], F[(k + 1) % F.length]);
+            if (!c) continue;
+            // pé do cruzamento na borda
+            let best = null;
+            for (let s = 0; s < P.length; s++) { const a = P[s], b = P[(s + 1) % P.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1;
+              const u = Math.max(0, Math.min(1, ((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / L2)), d = Math.hypot(a[0] + u * dx - c[0], a[1] + u * dy - c[1]);
+              if (!best || d < best.d) best = { d, s, u, L: Math.sqrt(L2) }; }
+            ins.push(best);
+          }
+        }
+        if (ins.length) {
+          const out = [];
+          for (let s = 0; s < P.length; s++) {
+            out.push(P[s]);
+            const a = P[s], b = P[(s + 1) % P.length], us = [];
+            for (const x of ins) if (x.s === s) { const e = 0.05 / x.L; for (const u of [x.u - e, x.u + e]) if (u > 1e-3 && u < 1 - 1e-3) us.push(u); }
+            us.sort((x, y) => x - y);
+            let last = 0; for (const u of us) { if (u - last < 1e-4) continue; out.push([a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])]); last = u; }
+          }
+          it.poly = out;
+        }
+      }
       if (it.type === "relief") {
-        it.frontRing = m.ring(it.poly, front(it.hParent));
+        it.frontRing = m.ring(it.fringe || it.poly, front(it.hParent));
+        if (it.fringe) { it.topRing = m.ring(it.poly, front(it.hSelf)); m.strip(it.frontRing, it.topRing, wallPaint(it)); continue; }
         if (!it.heightF && !(it.src && it.src.flat) && Math.abs(it.height) < 1e-6) { it.topRing = it.frontRing; continue; } // só divide a área
         if (it.chamfer > 0) {
           // o topo não pode cruzar as formas que estão dentro deste relevo
@@ -969,11 +1196,11 @@
       advChamfer(it.frontRing, [it.topRing].concat(onBand), withGrad(front(it.hSelf)), it);
     }
     const top = items.filter(it => !it.parent && !it.bandOf);
-    m.fill(E0, top.map(it => it.frontRing), front(0), p.maxEdge, p.paintFace);
+    m.fill(E0, top.map(it => it.frontRing), front(items.hFace || 0), p.maxEdge, p.paintFace);
     for (const it of items) {
       if (it.type !== "relief") continue;
       const kids = kidsOf(it, false);
-      m.fill(it.topRing, kids.map(k => k.frontRing), front(it.hSelf), p.maxEdge, topPaint(it));
+      m.fill(it.topRing, kids.map(k => k.frontRing), front(it.dip ? hAdd(it.hSelf, it.dip) : it.hSelf), p.maxEdge, topPaint(it));
     }
     m.fill(EB, items.filter(it => it.type === "hole").map(it => it.backRing), back, p.maxEdge, p.paintBack);
     orient(m);

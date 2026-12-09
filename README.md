@@ -5,7 +5,9 @@ triangula a face inteira de uma vez e gera a tala. Não existe costura nem merge
 linhas pretas de junção.
 
 ## Abrir
-- Duplo clique em `index.html` (Chrome / Edge), sem servidor.
+- Duplo clique em **`Abrir Wheel Studio.bat`**: sobe o servidor local e abre a página no navegador
+  (feche a janela preta para parar). Precisa do Node.js.
+- Ou duplo clique em `index.html` (Chrome / Edge), sem servidor.
 - Ou online, pelo GitHub Pages (o mesmo app, rodando direto no navegador; o projeto fica salvo no navegador de quem usa).
 
 Sem instalação e sem bibliotecas de terceiros. O projeto fica salvo automaticamente no navegador;
@@ -47,16 +49,22 @@ use **Salvar** para gerar um arquivo `.wheel.json`.
    - **Topo plano / Fundo plano** (relevos): o topo fica horizontal em vez de acompanhar o que está embaixo
      (a concavidade, uma rampa ou a faixa de um chanfro avançado). A altura vale a partir do ponto mais alto de
      baixo (relevo) ou do mais baixo (rebaixo); as paredes/chanfro descem até a base em cada ponto.
-     **Ajustar altura da base** (aparece com o topo plano) desloca esse plano de referência: negativo afunda
+     **Ajustar altura da base** (vale também sem topo plano: aí o topo inteiro desce/sobe esse tanto e continua acompanhando o que está embaixo) desloca esse plano de referência: negativo afunda
      (ex.: altura 1 e base −3 = topo 2 mm abaixo do ponto mais alto). O painel mostra o desnível de baixo;
      onde o topo fica abaixo da superfície, a parede vira um degrau para baixo.
    - **Rampa** (relevos): clique num ponto da forma e preencha **Altura do ponto**. Pontos sem altura
      própria usam a altura da forma; o topo é interpolado entre os pontos (valores de um plano dão uma
      rampa reta). A altura de cada ponto aparece em amarelo no desenho.
+   - **Encaixar na forma de baixo** (relevos): em vez de recortar o rebaixo/relevo de baixo com folga, ele
+     cresce e engole a peça. Onde a peça encosta na borda dele, a parede/chanfro dele desce direto até o topo
+     da peça; do lado de dentro a peça tem a parede dela. A altura vale a partir do fundo (topo) da forma de baixo.
+     Ex. (aleta de raio): rebaixo −6, peça encaixada com altura +1,5 cruzando a borda do rebaixo e entrando na
+     janela: face → chanfro do rebaixo → peça plana → cai na janela.
    - **Camada** (+ / −): uma forma numa camada maior cobre as de camadas menores onde passa.
      Uma forma do tipo **Tampar** não gera nada: só devolve a face ao nível de base onde passa
      (ex.: uma ponte atravessando uma janela). As bordas novas ganham o chanfro da forma de baixo.
      Um relevo ou furo numa camada acima recorta a de baixo com uma folga pequena para as paredes não se tocarem;
+     um relevo afundado (topo abaixo da face) que recorta uma janela vira uma aleta grudada no raio: do lado da janela a peça segue plana até a borda e cai na janela só com o chanfro da janela; do lado do raio a face desce até ela num chanfro com a largura do **Chanfro** da forma (0 = largura igual à profundidade);
      se ficar inteiro dentro de uma forma de baixo, ele fica por cima dela (como hoje).
    - Formas que passam da borda da face são cortadas na borda (linha tracejada branca mostra o que vira malha).
 5. **Exportar FBX** (binário 7.4, centímetros, Y para cima, eixo da roda em Z): para o Automation /
@@ -86,6 +94,18 @@ No topo do painel, **Elementos** lista todas as formas (grupos primeiro, com os 
   (+ = anti-horário). Em volta **dela** (centro dos pontos) ou em volta do **centro da roda**. No desenho,
   [ e ] giram 1° (Shift 15°, Alt 0,1°). Pontos, alças e o contorno do chanfro avançado giram juntos.
 - Ctrl+A seleciona tudo; Del apaga a seleção.
+
+**Ímãs (snap)**, os três botões de ímã embaixo das ferramentas (ficam amarelos quando ligados; a escolha fica salva):
+- **Pontos**: o ponto novo da caneta, o ponto arrastado e o centro/raio do círculo grudam nos pontos de outras
+  formas (e das cópias rotacionadas), no centro da roda e nos centros dos parafusos. Quadrado amarelo = vai grudar.
+- **Bordas**: grudam no ponto mais perto do contorno de outra forma (losango amarelo).
+- **Grade**: grudam na grade de pontos do fundo (o passo muda com o zoom: 1, 2, 5, 10, 20, 50 mm...).
+- Ordem: pontos, depois bordas, depois grade. **Alt** segura os ímãs desligados enquanto aperta.
+
+Desenhando com a caneta, **Ctrl+Z tira só o último ponto** (Ctrl+Y põe de volta); fora da caneta, Ctrl+Z desfaz como sempre.
+
+Desempenho: o desenho e o 3D só redesenham quando algo muda, e enquanto você arrasta um ponto ou forma o 3D
+sai em qualidade Jogo (prévia leve); ao soltar, sai na qualidade escolhida.
 
 Atalhos: V selecionar · P caneta · O círculo · I imagem · C calibrar foto · F enquadrar · Ctrl+Z / Ctrl+Y · Ctrl+D duplicar ·
 Del apaga ponto/forma · duplo clique num ponto alterna canto/curva · Alt+arrasto separa a alça ·

@@ -514,15 +514,70 @@
     if (z(d4) && on(a, b, d) && (opp(d1, d2) || z(d1) || z(d2))) return true;
     return false;
   };
+  // Mesmo resultado da força bruta, mas só testa arestas de B que caem nas células da grade
+  // que a caixa da aresta de A toca (contornos de centenas de pontos ficavam lentos: n × m testes).
   G.polysCross = function (A, B) {
-    for (let i = 0; i < A.length; i++) {
-      const a = A[i], b = A[(i + 1) % A.length];
-      for (let j = 0; j < B.length; j++) if (G.segmentsIntersect(a, b, B[j], B[(j + 1) % B.length])) return true;
+    const na = A.length, nb = B.length;
+    if (!na || !nb) return false;
+    if (na * nb < 400) {
+      for (let i = 0; i < na; i++) { const a = A[i], b = A[(i + 1) % na]; for (let j = 0; j < nb; j++) if (G.segmentsIntersect(a, b, B[j], B[(j + 1) % nb])) return true; }
+      return false;
+    }
+    const E = 1e-7;
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+    for (const q of B) { if (q[0] < bx0) bx0 = q[0]; if (q[0] > bx1) bx1 = q[0]; if (q[1] < by0) by0 = q[1]; if (q[1] > by1) by1 = q[1]; }
+    bx0 -= E; by0 -= E; bx1 += E; by1 += E;
+    const side = Math.max(1, Math.ceil(Math.sqrt(nb))), cw = Math.max((bx1 - bx0) / side, 1e-6), chh = Math.max((by1 - by0) / side, 1e-6);
+    const cell = new Array(side * side);
+    const cx = (x) => Math.min(side - 1, Math.max(0, Math.floor((x - bx0) / cw))), cy = (y) => Math.min(side - 1, Math.max(0, Math.floor((y - by0) / chh)));
+    for (let j = 0; j < nb; j++) {
+      const c = B[j], d = B[(j + 1) % nb];
+      const i0 = cx(Math.min(c[0], d[0]) - E), i1 = cx(Math.max(c[0], d[0]) + E), j0 = cy(Math.min(c[1], d[1]) - E), j1 = cy(Math.max(c[1], d[1]) + E);
+      for (let x = i0; x <= i1; x++) for (let y = j0; y <= j1; y++) { const k = x * side + y; (cell[k] || (cell[k] = [])).push(j); }
+    }
+    const mark = new Int32Array(nb).fill(-1);
+    for (let i = 0; i < na; i++) {
+      const a = A[i], b = A[(i + 1) % na];
+      const x0 = Math.min(a[0], b[0]) - E, x1 = Math.max(a[0], b[0]) + E, y0 = Math.min(a[1], b[1]) - E, y1 = Math.max(a[1], b[1]) + E;
+      if (x1 < bx0 || x0 > bx1 || y1 < by0 || y0 > by1) continue;
+      for (let x = cx(x0), xe = cx(x1); x <= xe; x++) for (let y = cy(y0), ye = cy(y1); y <= ye; y++) {
+        const L = cell[x * side + y];
+        if (L) for (const j of L) { if (mark[j] === i) continue; mark[j] = i; if (G.segmentsIntersect(a, b, B[j], B[(j + 1) % nb])) return true; }
+      }
     }
     return false;
   };
   G.selfIntersects = function (A) {
     const n = A.length;
+    if (n > 40) {
+      // grade, como em polysCross; pula as arestas vizinhas (e a primeira com a última)
+      const E = 1e-7;
+      let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+      for (const q of A) { if (q[0] < bx0) bx0 = q[0]; if (q[0] > bx1) bx1 = q[0]; if (q[1] < by0) by0 = q[1]; if (q[1] > by1) by1 = q[1]; }
+      const side = Math.max(1, Math.ceil(Math.sqrt(n))), cw = Math.max((bx1 - bx0 + 2 * E) / side, 1e-6), chh = Math.max((by1 - by0 + 2 * E) / side, 1e-6);
+      const cx = (x) => Math.min(side - 1, Math.max(0, Math.floor((x - bx0 + E) / cw))), cy = (y) => Math.min(side - 1, Math.max(0, Math.floor((y - by0 + E) / chh)));
+      const cell = new Array(side * side), box = [];
+      for (let j = 0; j < n; j++) {
+        const c = A[j], d = A[(j + 1) % n];
+        const b = [cx(Math.min(c[0], d[0]) - E), cx(Math.max(c[0], d[0]) + E), cy(Math.min(c[1], d[1]) - E), cy(Math.max(c[1], d[1]) + E)];
+        box.push(b);
+        for (let x = b[0]; x <= b[1]; x++) for (let y = b[2]; y <= b[3]; y++) { const k = x * side + y; (cell[k] || (cell[k] = [])).push(j); }
+      }
+      const mark = new Int32Array(n).fill(-1);
+      for (let i = 0; i < n; i++) {
+        const b = box[i];
+        for (let x = b[0]; x <= b[1]; x++) for (let y = b[2]; y <= b[3]; y++) {
+          const L = cell[x * side + y];
+          if (L) for (const j of L) {
+            if (j < i + 2 || mark[j] === i) continue;
+            mark[j] = i;
+            if (i === 0 && j === n - 1) continue;
+            if (G.segmentsIntersect(A[i], A[(i + 1) % n], A[j], A[(j + 1) % n])) return true;
+          }
+        }
+      }
+      return false;
+    }
     for (let i = 0; i < n; i++) {
       for (let j = i + 2; j < n; j++) {
         if (i === 0 && j === n - 1) continue;
@@ -844,15 +899,24 @@
     for (let i = 0; i < nContour; i++) if (hcnt[i]) { const h = hsum[i] / hcnt[i]; if (h < maxLen) src.push([pts[i][0], pts[i][1], h]); }
     if (!src.length) return tris;
     // grade das fontes: o tamanho só depende das fontes perto (as longe já dão valor maior)
-    const cs = Math.max(2, maxLen / 2), grid = new Map(), gk = (x, y) => Math.floor(x / cs) + "," + Math.floor(y / cs);
-    for (const s of src) { const k = gk(s[0], s[1]); let L = grid.get(k); if (!L) grid.set(k, (L = [])); L.push(s); }
+    const cs = Math.max(2, maxLen / 2), grid = new Map(), gk = (ix, iy) => ix * 1048576 + iy;
+    let hmin = Infinity;
+    for (const s of src) { const k = gk(Math.floor(s[0] / cs), Math.floor(s[1] / cs)); let L = grid.get(k); if (!L) grid.set(k, (L = [])); L.push(s); if (s[2] < hmin) hmin = s[2]; }
     const reach = Math.ceil(maxLen / g / cs);
+    // anéis de células em volta de q, do mais perto ao mais longe; para quando nenhuma fonte mais longe
+    // pode dar valor menor (mesmo resultado da busca completa)
     const size = (q) => {
       let best = maxLen;
       const ix = Math.floor(q[0] / cs), iy = Math.floor(q[1] / cs);
-      for (let dx = -reach; dx <= reach; dx++) for (let dy = -reach; dy <= reach; dy++) {
-        const L = grid.get((ix + dx) + "," + (iy + dy));
-        if (L) for (const s of L) { const v = s[2] + g * Math.hypot(q[0] - s[0], q[1] - s[1]); if (v < best) best = v; }
+      for (let r = 0; r <= reach; r++) {
+        if (r >= 2 && hmin + g * (r - 1) * cs >= best) break;
+        for (let dx = -r; dx <= r; dx++) {
+          const edge = dx === -r || dx === r;
+          for (let dy = -r; dy <= r; dy += edge ? 1 : 2 * r) {
+            const L = grid.get(gk(ix + dx, iy + dy));
+            if (L) for (const s of L) { const v = s[2] + g * Math.hypot(q[0] - s[0], q[1] - s[1]); if (v < best) best = v; }
+          }
+        }
       }
       return best;
     };

@@ -276,6 +276,12 @@ for (const q of ["medium", "game"]) {
   const close = check("furo encostando no parafuso (recusado)", {}, [Object.assign({}, win, { nodes: nd([[-15, 64], [15, 64], [15, 110], [-15, 110]]) })]);
   if (!close.warnings.some(w => !w.soft)) { fails++; console.log("FAIL: deveria recusar o furo"); }
 }
+// peça encaixada: rebaixo + relevo (camada acima, fit) cruzando a borda dele e entrando numa janela
+check("peça encaixada no rebaixo", {}, [
+  { id: "p", name: "rebaixo", type: "relief", height: -6, chamfer: 2, layer: 0, nodes: [[60, 120], [140, 120], [140, 200], [60, 200]].map(([x, y]) => ({ x, y, ix: 0, iy: 0, ox: 0, oy: 0 })) },
+  { id: "w", name: "janela", type: "hole", height: 0, chamfer: 2, layer: 0, nodes: [[100, 135], [130, 135], [130, 185], [100, 185]].map(([x, y]) => ({ x, y, ix: 0, iy: 0, ox: 0, oy: 0 })) },
+  { id: "a", name: "aleta", type: "relief", height: 1.5, chamfer: 0, layer: 1, fit: true, nodes: [[50, 140], [110, 140], [110, 175], [50, 175]].map(([x, y]) => ({ x, y, ix: 0, iy: 0, ox: 0, oy: 0 })) },
+]);
 // raio mínimo nas pontas: quadrado 10 mm com raio 3 perde 4·(9 − 9π/4) ≈ 7,7 mm² (menos a corda dos arcos)
 {
   const G = globalThis.WS.G;

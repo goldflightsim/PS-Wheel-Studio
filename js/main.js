@@ -338,9 +338,10 @@
         <div class="btns"><button id="sAdv" title="Desenhar o contorno exato onde o chanfro começa">Edição avançada do chanfro</button></div>`}
       ${sh.type === "relief" && !sh.adv ? `
       <div class="row"><label>Unir com as cópias vizinhas</label><input type="checkbox" id="sJoin" ${sh.join ? "checked" : ""}></div>` : ""}
+      ${sh.type === "relief" && !sh.adv ? `<div class="row"><label>Encaixar na forma de baixo <span class="unit">(sem folga: o rebaixo/relevo de baixo cresce e engole esta peça; a altura vale a partir do fundo dele)</span></label><input type="checkbox" id="sFit" ${sh.fit ? "checked" : ""}></div>` : ""}
       ${sh.type === "relief" ? `<div class="row"><label>${sh.height < 0 ? "Fundo plano" : "Topo plano"} <span class="unit">(não acompanha o que está embaixo)</span></label><input type="checkbox" id="sFlat" ${sh.flat ? "checked" : ""}></div>` : ""}
-      ${sh.type === "relief" && sh.flat ? `<div class="row"><label>Ajustar altura da base</label><input type="checkbox" id="sFBase" ${sh.flatBase ? "checked" : ""}></div>` : ""}
-      ${sh.type === "relief" && sh.flat && sh.flatBase ? `<div class="row"><label>Altura da base <span class="unit">(mm; 0 = ponto ${sh.height < 0 ? "mais baixo" : "mais alto"} embaixo, negativo afunda)</span></label><input type="number" id="sFBaseH" step="0.5" value="${+sh.flatBaseH || 0}"></div>
+      ${sh.type === "relief" ? `<div class="row"><label>Ajustar altura da base</label><input type="checkbox" id="sFBase" ${sh.flatBase ? "checked" : ""}></div>` : ""}
+      ${sh.type === "relief" && sh.flatBase ? `<div class="row"><label>Altura da base <span class="unit">${sh.flat ? `(mm; 0 = ponto ${sh.height < 0 ? "mais baixo" : "mais alto"} embaixo, negativo afunda)` : "(mm; negativo afunda o topo inteiro, que continua acompanhando o que está embaixo)"}</span></label><input type="number" id="sFBaseH" step="0.5" value="${+sh.flatBaseH || 0}"></div>
       <div class="info" id="sFBaseInfo"></div>` : ""}
       ${isFill ? "" : `${sh.type === "relief" ? paintSel("sPaint", sh.height < 0 ? "Pintura do fundo" : "Pintura do topo", sh.paint) : ""}
         ${paintSel("sPaintW", "Pintura do chanfro / paredes", sh.paintWalls)}
@@ -407,6 +408,7 @@
     if ($("sPaintW")) $("sPaintW").onchange = (e) => { sh.paintWalls = e.target.value === "auto" ? null : +e.target.value; rebuildSoon(); commit(); };
     if ($("sPaintIn")) $("sPaintIn").onchange = (e) => { sh.paintInside = e.target.value === "auto" ? null : +e.target.value; rebuildSoon(); commit(); };
     if ($("sJoin")) $("sJoin").onchange = (e) => { sh.join = e.target.checked; rebuildSoon(); commit(); };
+    if ($("sFit")) $("sFit").onchange = (e) => { sh.fit = e.target.checked; rebuildSoon(); commit(); };
     if ($("sAvoid")) $("sAvoid").onchange = (e) => { sh.avoidLugs = e.target.checked; rebuildSoon(); commit(); renderShapeSec(); };
     if ($("sGap")) { $("sGap").oninput = (e) => { const v = +e.target.value; if (isFinite(v) && v >= 0) { sh.lugGap = v; rebuildSoon(); } }; $("sGap").onchange = commit; }
     $("sDup").onclick = () => app.duplicate();
@@ -451,15 +453,18 @@
     const s = lastRes && lastRes.flatInfo && lastRes.flatInfo[sh.id];
     el.textContent = s == null ? "" : `O que está embaixo tem ${s.toFixed(1)} mm de desnível: com ${(sh.height < 0 ? s : -s).toFixed(1)} a base fica no ponto ${sh.height < 0 ? "mais alto" : "mais baixo"}.`;
   }
-  function rebuildSoon() {
+  // live = arrastando ponto/forma: gera em qualidade Jogo (mais leve) e a final vem ao soltar
+  function rebuildSoon(live) {
     clearTimeout(timer);
-    timer = setTimeout(rebuild, 40);
+    timer = setTimeout(() => rebuild(live === true), live === true ? 15 : 40);
     saveSoon();
   }
-  function rebuild() {
+  function rebuild(live) {
     const t0 = performance.now();
     let res;
-    try { res = Wheel.build(app.state.params, app.state.shapes); } catch (err) {
+    const q = app.state.params.meshQuality;
+    const prev = live && (q === "high" || q === "medium") ? Object.assign({}, app.state.params, Wheel.QUALITY.game) : app.state.params;
+    try { res = Wheel.build(prev, app.state.shapes); } catch (err) {
       $("stats").innerHTML = `<span class="bad">Erro ao gerar: ${err.message}</span>`;
       console.error(err);
       return;
@@ -473,7 +478,8 @@
     const fmt = (v) => v.toLocaleString(WS.I18n.locale());
     $("stats").innerHTML = `${fmt(f.tris + b.tris + x.tris)} triângulos (face ${fmt(f.tris)}, tala ${fmt(b.tris)}, parafusos/calota ${fmt(x.tris)}) · ` +
       (closed ? `<span class="ok">malha fechada, sem costuras</span>` : `<span class="bad">${f.open + b.open + x.open} bordas abertas</span>`) +
-      ` · ${Math.round(performance.now() - t0)} ms`;
+      ` · ${Math.round(performance.now() - t0)} ms` + (prev !== app.state.params ? ` · <span class="dim">prévia leve (solte para a qualidade escolhida)</span>` : "");
+    editor.dirty = true;
     app.lastWarnIds = res.warnings.filter(w => !w.soft).map(w => w.id); // avisos "soft" não tracejam a forma
     const ws = $("warnSec");
     if (ws) {
@@ -671,7 +677,7 @@
     editor.select(null);
     commit(); refreshSel();
   };
-  app.onChange = (isCommit) => { rebuildSoon(); if (isCommit) { commit(); renderShapeSec(); if ($("elemSec")) renderElements(); updateTabCount(); } };
+  app.onChange = (isCommit) => { rebuildSoon(!isCommit); if (isCommit) { commit(); renderShapeSec(); if ($("elemSec")) renderElements(); updateTabCount(); } };
   app.onSelect = () => { renderShapeSec(); if ($("elemSec")) renderElements(); };
   app.onImage = (end) => { if (end) { buildPanel(); saveSoon(); } };
   // calibração da foto: o círculo ajustado aos pontos clicados vira o diâmetro alvo, centrado na origem
@@ -705,6 +711,7 @@
     if (t === "calib" || was === "calib" || t === "image" || was === "image") buildPanel();
     if (t !== "pen") editor.pen = null;
     document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("active", b.dataset.tool === t));
+    editor.snapHit = null;
   };
 
   // ---------------------------------------------------------------- início
@@ -760,6 +767,11 @@
   $("bRedo").onclick = () => app.redo();
   $("bFit").onclick = () => editor.fit();
   document.querySelectorAll("[data-tool]").forEach(b => (b.onclick = () => app.setTool(b.dataset.tool)));
+  // ímãs (snap): liga/desliga
+  document.querySelectorAll("[data-snap]").forEach(b => {
+    b.classList.toggle("on", !!editor.snap[b.dataset.snap]);
+    b.onclick = () => { editor.setSnap(b.dataset.snap, !editor.snap[b.dataset.snap]); b.classList.toggle("on", !!editor.snap[b.dataset.snap]); };
+  });
   document.querySelectorAll("[data-view]").forEach(b => (b.onclick = () => viewer.view(b.dataset.view)));
   $("bWire").onclick = () => { viewer.wire = !viewer.wire; $("bWire").classList.toggle("on", viewer.wire); };
   $("bFlat").onclick = () => { viewer.flat = !viewer.flat; $("bFlat").classList.toggle("on", viewer.flat); };

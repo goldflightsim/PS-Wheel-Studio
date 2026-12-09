@@ -57,9 +57,95 @@
     this.drag = null;
     this.space = false;
     this._bind();
-    const loop = () => { this.draw(); requestAnimationFrame(loop); };
+    // desenha só quando algo mudou (antes redesenhava 60x por segundo, parado, com a foto e todas as formas)
+    this.dirty = true;
+    const poke = () => { this.dirty = true; };
+    ["pointermove", "pointerdown", "pointerup", "keydown", "keyup", "wheel", "input", "change", "click", "resize"].forEach(ev => window.addEventListener(ev, poke, { passive: true, capture: true }));
+    let lastW = 0, lastH = 0, lastTick = 0;
+    const loop = (t) => {
+      if (this.cv.clientWidth !== lastW || this.cv.clientHeight !== lastH) { lastW = this.cv.clientWidth; lastH = this.cv.clientHeight; this.dirty = true; }
+      if (t - lastTick > 500) { lastTick = t; this.dirty = true; } // rede de segurança (foto carregando etc.)
+      if (this.dirty) { this.dirty = false; this.draw(); }
+      requestAnimationFrame(loop);
+    };
     requestAnimationFrame(loop);
+    // snap (ímã): liga/desliga na barra; fica salvo no navegador
+    try { this.snap = Object.assign({ points: true, edges: false, grid: false }, JSON.parse(localStorage.getItem("ps-wheel-studio-snap") || "{}")); }
+    catch (e) { this.snap = { points: true, edges: false, grid: false }; }
+    this.snapHit = null;
+    this.penFuture = [];
   }
+  Editor.prototype.setSnap = function (k, on) {
+    this.snap[k] = on;
+    try { localStorage.setItem("ps-wheel-studio-snap", JSON.stringify(this.snap)); } catch (e) { /* sem armazenamento */ }
+    this.dirty = true;
+  };
+  // passo da grade visível (mm): 1, 2, 5, 10, 20, 50... o menor que dá pelo menos 9 px na tela
+  Editor.prototype.gridStep = function () {
+    const seq = [1, 2, 5];
+    for (let e = 0; e < 6; e++) for (const s of seq) { const g = s * Math.pow(10, e); if (g * this.view.zoom >= 9) return g; }
+    return 100000;
+  };
+  // alvos do snap: pontos e contornos de todas as formas e cópias, centro da roda e furos dos parafusos.
+  // Guardado enquanto as formas e o zoom não mudam.
+  Editor.prototype._snapTargets = function () {
+    const st = this.app.state, p = st.params, key = JSON.stringify(st.shapes.map(s => [s.nodes, s.outerNodes])) + "|" + p.spokes + "|" + p.lugN + "|" + p.pcd + "|" + p.lugAngle + "|" + Math.round(Math.log(this.view.zoom) * 4);
+    if (this._snapKey === key) return this._snapCache;
+    const N = p.spokes, step = this.angleStep(), pts = [], edges = [];
+    const samp = Math.max(0.2, 1.5 / this.view.zoom);
+    for (const sh of st.shapes) for (const pa of paths(sh)) {
+      if (!pa || !pa.length) continue;
+      const poly = pa.length >= 3 ? G.samplePath(pa, samp) : null;
+      for (let k = 0; k < N; k++) {
+        const a = k * step;
+        for (const n of pa) pts.push({ p: G.rotate([[n.x, n.y]], a)[0], node: n, k });
+        if (poly) edges.push(G.rotate(poly, a));
+      }
+    }
+    pts.push({ p: [0, 0] });
+    for (let i = 0; i < (p.lugN || 0); i++) {
+      const a = ((p.lugAngle || 0) * Math.PI) / 180 + (2 * Math.PI * i) / p.lugN;
+      pts.push({ p: [(p.pcd / 2) * Math.cos(a), (p.pcd / 2) * Math.sin(a)] });
+    }
+    this._snapKey = key;
+    this._snapCache = { pts, edges };
+    return this._snapCache;
+  };
+  // devolve o ponto com snap (ou o próprio w). skip(n, k): pula os pontos da forma sendo editada.
+  // Alt segura o snap desligado.
+  Editor.prototype.snapPoint = function (w, e, skip) {
+    this.snapHit = null;
+    if (e && e.altKey) return w;
+    const r = 10 / this.view.zoom, s = this.snap;
+    if (s.points || s.edges) {
+      const T = this._snapTargets();
+      if (s.points) {
+        let best = null, bd = r;
+        for (const t of T.pts) { if (skip && t.node && skip(t.node, t.k)) continue; const d = Math.hypot(t.p[0] - w[0], t.p[1] - w[1]); if (d < bd) { bd = d; best = t.p; } }
+        for (const n of this.pen || []) { if (n === (this.drag && this.drag.node)) continue; const d = Math.hypot(n.x - w[0], n.y - w[1]); if (d < bd) { bd = d; best = [n.x, n.y]; } }
+        if (best) { this.snapHit = { p: best, kind: "point" }; return [best[0], best[1]]; }
+      }
+      if (s.edges) {
+        let best = null, bd = r;
+        for (const E of T.edges) {
+          for (let i = 0; i < E.length; i++) {
+            const a = E[i], b = E[(i + 1) % E.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+            if (Math.min(a[0], b[0]) - bd > w[0] || Math.max(a[0], b[0]) + bd < w[0] || Math.min(a[1], b[1]) - bd > w[1] || Math.max(a[1], b[1]) + bd < w[1]) continue;
+            const u = L2 ? Math.max(0, Math.min(1, ((w[0] - a[0]) * dx + (w[1] - a[1]) * dy) / L2)) : 0;
+            const q = [a[0] + u * dx, a[1] + u * dy], d = Math.hypot(q[0] - w[0], q[1] - w[1]);
+            if (d < bd) { bd = d; best = q; }
+          }
+        }
+        if (best) { this.snapHit = { p: best, kind: "edge" }; return best; }
+      }
+    }
+    if (s.grid) {
+      const g = this.gridStep(), q = [Math.round(w[0] / g) * g, Math.round(w[1] / g) * g];
+      this.snapHit = { p: q, kind: "grid" };
+      return q;
+    }
+    return w;
+  };
 
   // ---------------------------------------------------------------- coordenadas
   Editor.prototype.toWorld = function (sx, sy) {
@@ -118,8 +204,7 @@
     ctx.fillRect(0, 0, w, h);
     // grade de pontos de fundo (10 mm, ou 50 mm se ficar densa demais), presa ao centro da roda
     {
-      let g = 10 * this.view.zoom;
-      while (g < 9) g *= 5;
+      const g = this.gridStep() * this.view.zoom;
       const o = this.toScreen(0, 0), x0 = ((o[0] % g) + g) % g, y0 = ((o[1] % g) + g) % g;
       ctx.fillStyle = "rgba(255,255,255,0.07)";
       for (let x = x0; x < w; x += g) for (let y = y0; y < h; y += g) ctx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
@@ -225,6 +310,17 @@
       if (nodes.length > 2 && this._near(this.mouse, nodes[0])) {
         ctx.beginPath(); ctx.arc(f[0], f[1], 9, 0, 2 * Math.PI); ctx.strokeStyle = "#ffd84d"; ctx.stroke();
       }
+    }
+    // ímã: onde o ponto vai cair
+    if (this.snapHit && (this.tool === "pen" || this.tool === "circle" || (this.drag && this.drag.mode === "node"))) {
+      const s = this.toScreen(this.snapHit.p[0], this.snapHit.p[1]);
+      ctx.save(); ctx.setLineDash([]); ctx.lineWidth = 1.5;
+      ctx.strokeStyle = this.snapHit.kind === "grid" ? "rgba(255,216,77,0.7)" : "#ffd84d";
+      ctx.beginPath();
+      if (this.snapHit.kind === "point") ctx.rect(s[0] - 5, s[1] - 5, 10, 10);
+      else if (this.snapHit.kind === "edge") { ctx.moveTo(s[0], s[1] - 6); ctx.lineTo(s[0] + 6, s[1]); ctx.lineTo(s[0], s[1] + 6); ctx.lineTo(s[0] - 6, s[1]); ctx.closePath(); }
+      else { ctx.moveTo(s[0] - 5, s[1]); ctx.lineTo(s[0] + 5, s[1]); ctx.moveTo(s[0], s[1] - 5); ctx.lineTo(s[0], s[1] + 5); }
+      ctx.stroke(); ctx.restore();
     }
     // círculo em andamento (ferramenta Círculo): contorno, centro e o Ø
     if (this.circ && this.circ.r > 0) {
@@ -344,11 +440,13 @@
       if (im) this.drag = { mode: "image", w0: w, x0: im.x, y0: im.y };
       return;
     }
-    if (this.tool === "circle") { this.circ = { cx: w[0], cy: w[1], r: 0 }; this.drag = { mode: "circle" }; return; }
+    if (this.tool === "circle") { const c = this.snapPoint(w, e); this.circ = { cx: c[0], cy: c[1], r: 0 }; this.drag = { mode: "circle" }; return; }
     if (this.tool === "pen") {
       if (!this.pen) this.pen = [];
       if (this.pen.length > 2 && this._near(w, this.pen[0])) { this._finishPen(); return; }
-      const n = { x: w[0], y: w[1], ix: 0, iy: 0, ox: 0, oy: 0 };
+      const sw = this.snapPoint(w, e);
+      this.penFuture = [];
+      const n = { x: sw[0], y: sw[1], ix: 0, iy: 0, ox: 0, oy: 0 };
       this.pen.push(n);
       this.drag = { mode: "penHandle", node: n };
       return;
@@ -397,7 +495,11 @@
     const sp = this._pos(e), w = this.toWorld(sp[0], sp[1]);
     this.mouse = [w[0], w[1], sp[0], sp[1]];
     const d = this.drag;
-    if (!d) return;
+    if (!d) {
+      if (this.tool === "pen" || this.tool === "circle") { const s = this.snapPoint(w, e); if (this.tool === "pen") this.mouse = [s[0], s[1], sp[0], sp[1]]; }
+      else this.snapHit = null;
+      return;
+    }
     if (d.mode === "pan") {
       this.view.ox += e.clientX - d.sx; this.view.oy += e.clientY - d.sy;
       d.sx = e.clientX; d.sy = e.clientY;
@@ -410,7 +512,7 @@
       this.app.onImage();
       return;
     }
-    if (d.mode === "circle") { this.circ.r = Math.hypot(w[0] - this.circ.cx, w[1] - this.circ.cy); return; }
+    if (d.mode === "circle") { const s = this.snapPoint(w, e); this.circ.r = Math.hypot(s[0] - this.circ.cx, s[1] - this.circ.cy); return; }
     if (d.mode === "penHandle") {
       const n = d.node, hx = w[0] - n.x, hy = w[1] - n.y;
       if (Math.hypot(hx, hy) * this.view.zoom > 3) { n.ox = hx; n.oy = hy; n.ix = -hx; n.iy = -hy; }
@@ -429,7 +531,10 @@
       return;
     }
     if (d.mode === "node") {
-      d.node.x = d.x0 + (w[0] - d.w0[0]); d.node.y = d.y0 + (w[1] - d.w0[1]);
+      const raw = [d.x0 + (w[0] - d.w0[0]), d.y0 + (w[1] - d.w0[1])];
+      // o próprio ponto (e as cópias dele) não serve de alvo
+      const s = this.snapPoint(raw, e, (n) => n === d.node);
+      d.node.x = s[0]; d.node.y = s[1];
       this.app.onChange(false);
       return;
     }
@@ -445,6 +550,7 @@
   Editor.prototype._up = function () {
     const d = this.drag;
     this.drag = null;
+    if (d && d.mode === "node") this.snapHit = null;
     if (!d) return;
     if (d.mode === "handle" || d.mode === "node" || (d.mode === "shape" && d.moved)) this.app.onChange(true);
     if (d.mode === "image") this.app.onImage(true);
@@ -499,6 +605,10 @@
     if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return;
     if (e.code === "Space") { this.space = true; e.preventDefault(); return; }
     const k = e.key.toLowerCase();
+    // desenhando com a caneta: Ctrl+Z tira só o último ponto, Ctrl+Y põe de volta
+    if (this.pen && e.ctrlKey && !e.shiftKey && k === "z") { e.preventDefault(); if (this.drag && this.drag.mode === "penHandle") this.drag = null; this.penFuture.push(this.pen.pop()); if (!this.pen.length) this.pen = null; return; }
+    if (this.pen !== null && this.penFuture.length && e.ctrlKey && (k === "y" || (e.shiftKey && k === "z"))) { e.preventDefault(); (this.pen || (this.pen = [])).push(this.penFuture.pop()); return; }
+    if (!this.pen && this.penFuture.length && this.tool === "pen" && e.ctrlKey && (k === "y" || (e.shiftKey && k === "z"))) { e.preventDefault(); this.pen = [this.penFuture.pop()]; return; }
     if (e.ctrlKey && k === "z") { e.preventDefault(); this.app.undo(); return; }
     if (e.ctrlKey && (k === "y" || (e.shiftKey && k === "z"))) { e.preventDefault(); this.app.redo(); return; }
     if (e.ctrlKey && k === "d") { e.preventDefault(); this.app.duplicate(e.shiftKey ? "single" : "selection"); return; }
@@ -527,7 +637,7 @@
     }
     else if (k === "f") this.fit();
     else if (k === "enter" && this.pen) this._finishPen();
-    else if (k === "escape") { this.circ = null; this.pen = null; this.drag = null; this.app.penTarget = null; }
+    else if (k === "escape") { this.circ = null; this.pen = null; this.penFuture = []; this.drag = null; this.app.penTarget = null; }
     else if (k === "backspace" && this.pen) { this.pen.pop(); if (!this.pen.length) this.pen = null; e.preventDefault(); }
     else if (k === "delete" || k === "backspace") {
       const sel = this.selected();
@@ -544,6 +654,7 @@
   Editor.prototype._finishPen = function () {
     const nodes = this.pen;
     this.pen = null;
+    this.penFuture = [];
     this.drag = null;
     if (!nodes || nodes.length < 3) return;
     // redesenhar um contorno de uma forma avançada (botões do painel)

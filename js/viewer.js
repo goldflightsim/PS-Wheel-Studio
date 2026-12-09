@@ -39,13 +39,23 @@ void main(){
     this.flat = false;
     this.cam = { yaw: -0.55, pitch: 0.28, dist: 1100, target: [0, 0, -90] };
     this._bindMouse();
-    const loop = () => { this.draw(); requestAnimationFrame(loop); };
+    // desenha só quando algo mudou (mouse, malha nova, vista, tamanho)
+    this.dirty = true;
+    const poke = () => { this.dirty = true; };
+    ["pointermove", "pointerdown", "pointerup", "wheel", "click", "keydown", "resize"].forEach(ev => window.addEventListener(ev, poke, { passive: true, capture: true }));
+    let lastW = 0, lastH = 0;
+    const loop = () => {
+      if (canvas.clientWidth !== lastW || canvas.clientHeight !== lastH) { lastW = canvas.clientWidth; lastH = canvas.clientHeight; this.dirty = true; }
+      if (this.dirty) { this.dirty = false; this.draw(); }
+      requestAnimationFrame(loop);
+    };
     requestAnimationFrame(loop);
   }
 
   Viewer.prototype.setMeshes = function (list) {
     const gl = this.gl;
     if (!gl) return;
+    this.dirty = true;
     for (const o of this.objs) { gl.deleteBuffer(o.pb); gl.deleteBuffer(o.nb); if (o.lb) gl.deleteBuffer(o.lb); }
     this.objs = list.map(({ mesh, color, spec }) => {
       const d = root.WS.MeshOut.cornerData(mesh, 32);
