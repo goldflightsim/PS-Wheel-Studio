@@ -187,6 +187,21 @@
       }
     }
 
+    // miniatura embutida (opts.thumb = { name: "thumb_....png", png: Uint8Array }): objeto Video com os bytes do PNG
+    // em Content, sem ligação com material (não muda a aparência). Quem importa acha pelo nome "thumb_".
+    const thumb = opts.thumb && opts.thumb.png && opts.thumb.png.length ? opts.thumb : null;
+    if (thumb) {
+      const vid = nextId++;
+      objects.push(N("Video", [L(vid), nameClass(thumb.name, "Video"), S("Clip")], [
+        N("Type", [S("Clip")]),
+        N("Properties70", [], [P("Path", "KString", "XRefUrl", "", S(thumb.name))]),
+        N("UseMipMap", [I(0)]),
+        N("Filename", [S(thumb.name)]),
+        N("RelativeFilename", [S(thumb.name)]),
+        N("Content", [R(thumb.png)]),
+      ]));
+    }
+
     const now = new Date();
     const header = N("FBXHeaderExtension", [], [
       N("FBXHeaderVersion", [I(1003)]),
@@ -225,11 +240,12 @@
       N("References"),
       N("Definitions", [], [
         N("Version", [I(100)]),
-        N("Count", [I(1 + 2 * n + slots.length)]),
+        N("Count", [I(1 + 2 * n + slots.length + (thumb ? 1 : 0))]),
         N("ObjectType", [S("GlobalSettings")], [N("Count", [I(1)])]),
         N("ObjectType", [S("Geometry")], [N("Count", [I(n)])]),
         N("ObjectType", [S("Model")], [N("Count", [I(n)])]),
         N("ObjectType", [S("Material")], [N("Count", [I(slots.length)])]),
+        ...(thumb ? [N("ObjectType", [S("Video")], [N("Count", [I(1)])])] : []),
       ]),
       N("Objects", [], objects),
       N("Connections", [], conns),

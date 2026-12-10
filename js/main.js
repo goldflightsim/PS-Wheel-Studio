@@ -989,11 +989,15 @@
     const obj = MeshOut.toOBJ([{ name: "face", mesh: lastRes.face }, { name: "tala", mesh: lastRes.barrel }, { name: "parafusos_calota", mesh: lastRes.misc }].filter(q => q.mesh.tris.length), 32);
     download(`${fileBase()}.obj`, obj, "text/plain");
   };
-  $("bExportFbx").onclick = () => {
+  $("bExportFbx").onclick = async () => {
     if (!lastRes) return;
-    const p = app.state.params;
-    const fbx = WS.FBX.toFBX([{ mesh: lastRes.face }, { mesh: lastRes.barrel }, { mesh: lastRes.misc }].filter(q => q.mesh.tris.length), 32,
-      { name: "Rim", slots: Wheel.slotsUsed(lastRes).map((n, i) => ({ name: n, color: SLOT_COLORS[i] })) });
+    const res = lastRes;
+    // miniatura 256×256 no estilo do Automation, embutida no FBX como "thumb_<arquivo>.png"
+    let thumb = null;
+    try { thumb = { name: `thumb_${fileBase()}.png`, png: await WS.Thumb.renderPNG([res.face, res.barrel, res.misc], 256) }; }
+    catch (e) { console.warn("miniatura:", e); }
+    const fbx = WS.FBX.toFBX([{ mesh: res.face }, { mesh: res.barrel }, { mesh: res.misc }].filter(q => q.mesh.tris.length), 32,
+      { name: "Rim", slots: Wheel.slotsUsed(res).map((n, i) => ({ name: n, color: SLOT_COLORS[i] })), thumb });
     download(`${fileBase()}.fbx`, fbx, "application/octet-stream");
   };
   $("bImg").onclick = () => $("fImg").click();

@@ -128,6 +128,12 @@ furo central) fica inteiro.
   **Mostrar ignorados**, em Avisos, traz de volta). Para segurar o centro, desenhe raios (relevos) numa camada
   **acima** atravessando o anel, do miolo até a borda: o anel vira as janelas entre eles.
 
+## Miniatura no FBX
+O **Exportar FBX** também desenha uma miniatura 256×256 no estilo das do Automation (vista de frente, roda inteira
+num metal cromado, fundo cinza em degradê; sem nome nem etiqueta, que o jogo põe) e embute no FBX como o objeto
+Video `thumb_<arquivo>.png` (bytes do PNG em Content, sem ligação com material: não muda a malha nem os materiais).
+Um importador que procure o Video com nome começando em `thumb_` usa ela como miniatura do mod.
+
 ## Importar SVG
 **Importar SVG** (cabeçalho, ao lado da foto) lê os contornos FECHADOS do arquivo: path (todos os comandos, inclusive
 arcos), rect (com cantos redondos), circle, ellipse, polygon e polyline fechada, com transform em qualquer nível.

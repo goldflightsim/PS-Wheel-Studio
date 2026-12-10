@@ -427,5 +427,15 @@ check("peça encaixada no rebaixo", {}, [
   console.log(`${ok ? "ok  " : "FALHA"} referência não vira malha`);
   if (!ok) fails++;
 }
+// miniatura embutida no FBX: nó Video "thumb_..." com os bytes em Content
+require("../js/meshout.js"); require("../js/fbx.js");
+{
+  const r = Wheel.build({}, sample.shapes());
+  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 1, 2, 3, 4]);
+  const f = Buffer.from(globalThis.WS.FBX.toFBX([{ mesh: r.face }], 32, { name: "Rim", thumb: { name: "thumb_teste.png", png } }));
+  const ok = f.indexOf(Buffer.from("thumb_teste.png\u0000\u0001Video")) > 0 && f.indexOf(Buffer.from(png)) > 0 && f.indexOf(Buffer.from("Content")) > 0;
+  console.log(`${ok ? "ok  " : "FALHA"} miniatura embutida no FBX`);
+  if (!ok) fails++;
+}
 console.log(fails ? `FALHAS: ${fails}` : "TUDO OK");
 process.exit(fails ? 1 : 0);
