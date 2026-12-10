@@ -386,6 +386,9 @@
       { k: "rep", l: "Repetir em menos raios", h: "Desligado, a forma se repete em todos os raios. Ligado, escolha quantas vezes ela aparece em volta da roda (1 = forma única). Ex.: 12 raios finos e 3 grossos por cima: os grossos numa camada acima, com 3.",
         ok: true, on: sh.rep != null && sh.rep !== "", set: (v) => { sh.rep = v ? 1 : null; },
         body: `<div class="row"><label>Quantas vezes</label><span class="stepper"><button id="sRepDn">−</button><input type="number" id="sRep" step="1" min="1" max="72" value="${repN}"><button id="sRepUp">+</button></span></div><div class="info" id="sRepInfo">${repInfo(repN)}</div>` },
+      { k: "skip", l: "Não repetir no raio", h: "A forma se repete em todos os raios menos neste. Raio 1 = onde ela foi desenhada, contando no sentido anti-horário; os números aparecem no desenho.",
+        ok: !isFill && sh.type !== "ref" && repN > 1, on: sh.skip != null && sh.skip !== "", set: (v) => { sh.skip = v ? 2 : null; },
+        body: `<div class="row"><label>Raio</label><span class="stepper"><button id="sSkipDn">−</button><input type="number" id="sSkip" step="1" min="1" max="${repN}" value="${+sh.skip || 2}"><button id="sSkipUp">+</button></span></div>` },
       { k: "join", l: "Unir com as cópias vizinhas", ok: rel && !sh.adv, on: !!sh.join, set: (v) => { sh.join = v; } },
       { k: "fit", l: "Encaixar na forma de baixo", h: "Sem folga: o rebaixo/relevo de baixo cresce e engole esta peça; a altura vale a partir do fundo dele. Na faixa do chanfro de um furo, acompanha a rampa (sem a opção, segue só a curvatura da roda).", ok: rel && !sh.adv, on: !!sh.fit, set: (v) => { sh.fit = v; } },
       { k: "fromEdge", l: "Altura medida a partir da borda", h: "O topo ignora os degraus e o buraco do perfil da face e segue só a concavidade da roda. Desligado, a altura vale a partir da face embaixo.", ok: rel && !sh.flat && drawn, on: !!sh.fromEdge, set: (v) => { sh.fromEdge = v; } },
@@ -506,6 +509,20 @@
       $("sRep").onchange = (e) => setRep(+e.target.value, true);
       $("sRepDn").onclick = () => setRep((+sh.rep || 1) - 1, true);
       $("sRepUp").onclick = () => setRep((+sh.rep || 1) + 1, true);
+    }
+    if ($("sSkip")) {
+      const setSkip = (v, done) => {
+        const N = Wheel.copyCount(app.state.params, sh);
+        v = Math.round(v); if (!(v >= 1)) return;
+        sh.skip = ((v - 1) % N + N) % N + 1;
+        if (done) $("sSkip").value = sh.skip;
+        editor.dirty = true; rebuildSoon();
+        if (done) commit();
+      };
+      $("sSkip").oninput = (e) => setSkip(+e.target.value, false);
+      $("sSkip").onchange = (e) => setSkip(+e.target.value, true);
+      $("sSkipDn").onclick = () => setSkip((+sh.skip || 1) - 1 || Wheel.copyCount(app.state.params, sh), true);
+      $("sSkipUp").onclick = () => setSkip((+sh.skip || 1) + 1, true);
     }
     if ($("sGap")) { $("sGap").oninput = (e) => { const v = +e.target.value; if (isFinite(v) && v >= 0) { sh.lugGap = v; rebuildSoon(); } }; $("sGap").onchange = commit; }
     $("sDup").onclick = () => app.duplicate();

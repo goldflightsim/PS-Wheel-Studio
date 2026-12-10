@@ -422,6 +422,15 @@
     return n >= 1 ? Math.min(n, 72) : all;
   }
 
+  // "Não repetir no raio": índice (0 = a posição desenhada) da cópia que fica de fora, ou -1.
+  // sh.skip = número do raio (1 = onde foi desenhada, contando no sentido anti-horário)
+  function skipCopy(p, sh) {
+    if (!sh || sh.skip == null || sh.skip === "") return -1;
+    const N = copyCount(p, sh), n = Math.round(+sh.skip);
+    if (N < 2 || !(n >= 1)) return -1;
+    return (n - 1) % N;
+  }
+
   function collectItems(p, d, shapes, warnings, fns) {
     const items = [];
     const holeCutters = new Map(); // id do relevo que recorta uma janela -> folga usada (mm)
@@ -489,8 +498,9 @@
       const subYf = subOk ? G.ccw(G.samplePath(sh.subNodes, 0.5, 2, null, 0.01)) : null;
       // quanto a rampa do sub-chanfro desce a mais que o chanfro na borda do furo (mm), sem passar da espessura
       const subD = Math.max(0, Math.min(sh.subDepth == null || sh.subDepth === "" ? 4 : +sh.subDepth || 0, p.faceThick - 2 - (vals ? Math.max(...vals) : depth)));
-      const N = copyCount(p, sh);
+      const N = copyCount(p, sh), skipK = skipCopy(p, sh);
       for (let k = 0; k < N; k++) {
+        if (k === skipK) continue;
         const a = (2 * Math.PI * k) / N;
         const it = { src: sh, type: sh.type, height: H, chamfer: 0, adv: true, depth, poly: G.rotate(outer, a), inner: G.rotate(inner, a) };
         // t = 0 no contorno do chanfro, 1 no contorno interno (e dentro dele), interpolação harmônica no meio:
@@ -555,8 +565,9 @@
       // 1) unir com as cópias vizinhas (vira uma peça só; pode formar um anel)
       let regions;
       // (só relevos: furos unidos sempre fechariam um anel em volta do cubo e soltariam o centro)
-      if (sh.join && sh.type === "relief") { regions = G.regions(G.boolean("union", copies)); modified = true; }
-      else regions = copies.map(q => ({ outer: q, holes: [] }));
+      const skipK = skipCopy(p, sh), used = copies.filter((_, k) => k !== skipK); // "Não repetir no raio"
+      if (sh.join && sh.type === "relief") { regions = G.regions(G.boolean("union", used)); modified = true; }
+      else regions = used.map(q => ({ outer: q, holes: [] }));
       // 2) contornar os parafusos: tira um círculo em volta de cada furo
       if (sh.avoidLugs && lugs.length) {
         const gap = Math.max(0, sh.lugGap == null ? 4 : +sh.lugGap);
@@ -2350,7 +2361,7 @@
     return { verts: mesh.pos.length / 3, tris: T.length / 3, open, nonManifold };
   }
 
-  root.WS.Wheel = { DEFAULTS, QUALITY, SLOTS, slotsUsed, build, dims, stats, capCoverD, capAutoD, capDiam, keepHubR, copyCount, _Mesh: Mesh,
+  root.WS.Wheel = { DEFAULTS, QUALITY, SLOTS, slotsUsed, build, dims, stats, capCoverD, capAutoD, capDiam, keepHubR, copyCount, skipCopy, _Mesh: Mesh,
     shapeRange: (params, sh) => shapeRange(Object.assign({}, DEFAULTS, params), sh), shapeProfileOf,
     _fns: (params) => { const p = Object.assign({}, DEFAULTS, params); return makeFns(p, dims(p)); },
     // curvas do perfil para o editor: concavidade automática, fundo e frente por raio (mm)

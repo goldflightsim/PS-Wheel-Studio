@@ -38,6 +38,9 @@ use **Salvar** para gerar um arquivo `.wheel.json`.
    - **Unir com as cópias vizinhas** (relevos): cópias que se encostam viram uma peça só, sem degrau
      entre elas; se fecharem a volta inteira, vira um anel.
    - **Contornar parafusos**: a forma desvia de cada furo de parafuso, com a folga escolhida.
+   - **Não repetir no raio**: a forma se repete em todos os raios menos no escolhido. Raio 1 é onde ela
+     foi desenhada, contando no sentido anti-horário; com a forma selecionada, os números aparecem no desenho
+     e o raio pulado fica tracejado com ✕.
    - **Repetir em menos raios**: em vez de se repetir em todos os raios, a forma aparece **Quantas vezes** você
      escolher, igualmente espaçada a partir de onde foi desenhada (1 = forma única, só ali; 3 = a cada 120°).
      Ex.: 12 raios finos e 3 grossos por cima: desenhe o grosso numa camada acima das janelas e ligue com 3.

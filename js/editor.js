@@ -491,7 +491,8 @@
   // referência nunca repete)
   Editor.prototype.copiesOf = function (sh) {
     const n = !sh || sh.type === "ref" ? 1 : root.WS.Wheel.copyCount(this.app.state.params, sh);
-    return { N: n, step: (2 * Math.PI) / n };
+    const skip = !sh || sh.type === "ref" ? -1 : root.WS.Wheel.skipCopy(this.app.state.params, sh);
+    return { N: n, step: (2 * Math.PI) / n, skip };
   };
 
   // ---------------------------------------------------------------- desenho
@@ -586,9 +587,21 @@
       if (!sh.nodes || sh.nodes.length < 2) continue;
       const col = COLORS[kind(sh)];
       const pts = G.samplePath(sh.nodes, 2 / this.view.zoom + 0.5);
-      const { N, step } = this.copiesOf(sh);
-      for (let k = 1; k < N; k++) this._poly(G.rotate(pts, k * step), col.fill, col.line, 0.45, 1);
+      const { N, step, skip } = this.copiesOf(sh);
       const isSel = sh.id === this.sel || this.multi.has(sh.id);
+      // raio pulado ("Não repetir no raio"): só o contorno tracejado, sem preenchimento
+      for (let k = 1; k < N; k++) this._poly(G.rotate(pts, k * step), k === skip ? "rgba(0,0,0,0)" : col.fill, col.line, k === skip ? 0.35 : 0.45, 1, k === skip ? [3, 4] : null);
+      // forma selecionada com a opção ligada: número de cada raio (1 = onde foi desenhada)
+      if (isSel && skip >= 0) {
+        const c = pts.reduce((a, q) => [a[0] + q[0] / pts.length, a[1] + q[1] / pts.length], [0, 0]);
+        ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center";
+        for (let k = 0; k < N; k++) {
+          const q = G.rotate([c], k * step)[0], s = this.toScreen(q[0], q[1]);
+          ctx.fillStyle = k === skip ? "#ff6b6b" : "#ffffff";
+          ctx.fillText(k === skip ? "✕" + (k + 1) : String(k + 1), s[0], s[1] + 4);
+        }
+        ctx.textAlign = "left";
+      }
       if (sh.adv && sh.outerNodes && sh.outerNodes.length >= 2) {
         const op = G.samplePath(sh.outerNodes, 2 / this.view.zoom + 0.5);
         for (let k = 1; k < N; k++) this._poly(G.rotate(op, k * step), "rgba(0,0,0,0)", ADV_LINE, 0.4, 1);
