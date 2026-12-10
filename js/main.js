@@ -25,7 +25,8 @@
         { k: "tala", t: "num", step: 0.5, min: 4, max: 13 }, "ET",
         { k: "et", t: "num", step: 1, min: -60, max: 80 }] },
       { k: "spokes", l: "Raios", h: "Quantas vezes o desenho de um raio se repete em volta da roda.", t: "num", step: 1, min: 2, max: 24 },
-      { k: "rimStyle", l: "Borda", t: "select", opts: [["flush", "Face até a borda (sem aba)"], ["lip", "Com aba aparente"]] },
+      { k: "rimStyle", l: "Borda", t: "select", opts: [["flush", "Face até a borda (sem aba)"], ["lip", "Face dentro do aro (com aba)"]] },
+      { k: "faceRecess", l: "Recuo da face", u: "mm", t: "num", step: 1, min: -50, max: 150, show: lipOnly, h: "Quanto a face fica para dentro do aro, medido da frente da aba. Face funda e plana pede ET menor: a linha de baixo diz qual." },
     ], info: true, sum: (p) => `${p.aro}×${p.tala} ET${p.et} · ${p.spokes} ${T("raios")}` },
     { title: "Face", tab: "wheel", sum: (p) => `${p.faceThick} mm · ${T(p.faceProfile === "drawn" ? "desenhada" : "automática")}`, fields: [
       { k: "faceThick", l: "Espessura dos raios", u: "mm", t: "num", step: 1, min: 6, max: 60 },
@@ -58,7 +59,6 @@
       { k: "wall", l: "Parede", u: "mm", t: "num", step: 0.5, min: 1, max: 20 },
       { k: "wellDepth", l: "Fundo do poço", u: "mm", t: "num", step: 0.5, min: 0, max: 60 },
       { k: "wellPos", l: "Posição do poço", h: "0 = do lado de fora, 1 = do lado de dentro.", t: "num", step: 0.05, min: 0, max: 1 },
-      { k: "faceRecess", l: "Recuo da face", u: "mm", t: "num", step: 0.5, min: -50, max: 150, show: lipOnly },
     ] },
     { title: "Parafusos e calota", tab: "wheel", sum: (p) => [p.lugCovered ? T("parafusos cobertos") : p.boltOn ? T("parafusos") : "", !p.capOn ? T("sem calota") : p.capStyle === "lock" ? `center lock Ø ${p.capD}` : `${T("calota")} Ø ${p.capD}`].filter(Boolean).join(" · "), fields: [
       { k: "lugCovered", l: "Parafusos cobertos pela calota", t: "check", h: "Sem furos nem parafusos na malha (a furação fica guardada) e a calota pode crescer por cima deles." },
@@ -283,7 +283,7 @@
       const [k, col] = KIND(sh), L = Math.round(+sh.layer || 0);
       return `<div class="el-row${sel.has(sh.id) ? " on" : ""}${sh.id === editor.sel ? " main" : ""}${inGroup ? " in" : ""}" data-id="${sh.id}">
         <i style="background:${col}"></i><span class="nm">${esc(sh.name || sh.id)}</span>
-        <span class="tag">${k}${sh.adv ? " · avançada" : ""}${sh.nodes.some(n => n.h != null && n.h !== "") ? " · rampa" : ""}</span>
+        <span class="tag">${k}${sh.adv ? " · avançada" : ""}${sh.nodes.some(n => n.h != null && n.h !== "") ? " · rampa" : ""}${sh.rep != null && sh.rep !== "" && sh.type !== "ref" ? `<span>${Wheel.copyCount(app.state.params, sh) === 1 ? " · única" : " · ×" + Wheel.copyCount(app.state.params, sh)}</span>` : ""}</span>
         ${L ? `<span class="layer">${L > 0 ? "+" : ""}${L}</span>` : ""}</div>`;
     };
     // grupos primeiro (cabeçalho + membros), depois as soltas, na ordem do projeto
@@ -380,7 +380,12 @@
     // ajustes opcionais: só aparecem ligados (com ×); os desligados ficam no menu "+ Ajuste"
     const openKey = (k) => sh.id + ":" + k;
     app.openOpts = app.openOpts || new Set();
+    const repN = Wheel.copyCount(app.state.params, sh);
+    const repInfo = (n) => (n === 1 ? "Só onde foi desenhada." : `A cada ${+(360 / n).toFixed(1)}°, a partir da posição desenhada.`);
     const OPTS = [
+      { k: "rep", l: "Repetir em menos raios", h: "Desligado, a forma se repete em todos os raios. Ligado, escolha quantas vezes ela aparece em volta da roda (1 = forma única). Ex.: 12 raios finos e 3 grossos por cima: os grossos numa camada acima, com 3.",
+        ok: true, on: sh.rep != null && sh.rep !== "", set: (v) => { sh.rep = v ? 1 : null; },
+        body: `<div class="row"><label>Quantas vezes</label><span class="stepper"><button id="sRepDn">−</button><input type="number" id="sRep" step="1" min="1" max="72" value="${repN}"><button id="sRepUp">+</button></span></div><div class="info" id="sRepInfo">${repInfo(repN)}</div>` },
       { k: "join", l: "Unir com as cópias vizinhas", ok: rel && !sh.adv, on: !!sh.join, set: (v) => { sh.join = v; } },
       { k: "fit", l: "Encaixar na forma de baixo", h: "Sem folga: o rebaixo/relevo de baixo cresce e engole esta peça; a altura vale a partir do fundo dele.", ok: rel && !sh.adv, on: !!sh.fit, set: (v) => { sh.fit = v; } },
       { k: "fromEdge", l: "Altura medida a partir da borda", h: "O topo ignora os degraus e o buraco do perfil da face e segue só a concavidade da roda. Desligado, a altura vale a partir da face embaixo.", ok: rel && !sh.flat && drawn, on: !!sh.fromEdge, set: (v) => { sh.fromEdge = v; } },
@@ -488,6 +493,20 @@
     if ($("sPaintW")) $("sPaintW").onchange = (e) => { sh.paintWalls = e.target.value === "auto" ? null : +e.target.value; rebuildSoon(); commit(); };
     if ($("sPaintIn")) $("sPaintIn").onchange = (e) => { sh.paintInside = e.target.value === "auto" ? null : +e.target.value; rebuildSoon(); commit(); };
     if ($("sKeepR")) { $("sKeepR").oninput = (e) => { const t = e.target.value.trim(), v = +t; if (t === "") delete sh.keepR; else if (isFinite(v) && v >= 0) sh.keepR = v; else return; rebuildSoon(); editor.dirty = true; }; $("sKeepR").onchange = commit; }
+    if ($("sRep")) {
+      const setRep = (v, done) => {
+        v = Math.round(v); if (!(v >= 1)) return;
+        sh.rep = Math.min(72, v);
+        if ($("sRep").value !== String(sh.rep) && done) $("sRep").value = sh.rep;
+        $("sRepInfo").textContent = repInfo(sh.rep);
+        editor.dirty = true; rebuildSoon();
+        if (done) commit();
+      };
+      $("sRep").oninput = (e) => setRep(+e.target.value, false);
+      $("sRep").onchange = (e) => setRep(+e.target.value, true);
+      $("sRepDn").onclick = () => setRep((+sh.rep || 1) - 1, true);
+      $("sRepUp").onclick = () => setRep((+sh.rep || 1) + 1, true);
+    }
     if ($("sGap")) { $("sGap").oninput = (e) => { const v = +e.target.value; if (isFinite(v) && v >= 0) { sh.lugGap = v; rebuildSoon(); } }; $("sGap").onchange = commit; }
     $("sDup").onclick = () => app.duplicate();
     $("sDel").onclick = () => app.deleteSelection();
@@ -518,7 +537,8 @@
     if (el) {
       el.innerHTML = `<b>${p.aro}" x ${p.tala}J ET${p.et}</b> · assento Ø ${(2 * d.R).toFixed(1)} mm · tala ${d.W.toFixed(1)} mm<br>
         Face Ø ${(2 * d.Rface).toFixed(1)} mm (${((2 * d.Rface) / 25.4).toFixed(2)}") · borda da aba Ø ${(2 * d.Rf / 25.4).toFixed(2)}"<br>
-        Concavidade ${d.D.toFixed(1)} mm · ${d.flush ? "sem aba: a borda da face é o começo da tala" : "com aba: a face fica atrás da aba"}`;
+        Concavidade ${d.D.toFixed(1)} mm · ${d.flush ? "sem aba: a borda da face é o começo da tala" : `com aba: a face fica ${Math.round(d.recess)} mm dentro do aro`}` +
+        (!d.flush && p.autoDish && d.D < -2 ? `<br>Face convexa (o centro fica à frente da borda): para ela ficar plana, use ET ${Math.round(p.et + d.D)}.` : "");
     }
   }
 

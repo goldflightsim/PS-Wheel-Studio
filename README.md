@@ -21,7 +21,11 @@ use **Salvar** para gerar um arquivo `.wheel.json`.
    (Ctrl+Shift 0,1%), Alt+roda gira 0,5° (Ctrl+Alt 0,05°), ou digite Centro X/Y, Escala % e Rotação no painel.
 2. Ajuste **Raios, Aro, Tala, ET** e a **Borda**:
    - *Face até a borda (sem aba)*: a borda da face já é o começo da tala (como nas rodas de face cheia).
-   - *Com aba aparente*: aba J na frente, face recuada atrás dela.
+   - *Face dentro do aro (com aba)*: aba J na frente e a face para dentro do aro. **Recuo da face** (logo abaixo
+     da Borda) diz quantos mm ela fica para dentro, medidos da frente da aba; dá para fazer a face funda das rodas
+     de duas peças (step lip). Uma face funda e plana pede ET menor: se a face ficar convexa, a linha de informação
+     diz qual ET deixa ela plana. O poço da tala vai sozinho para trás da face, a parede de dentro na frente da face
+     e o anel da frente da aba saem no slot Lip, e um recuo que não cabe na tala é limitado (com aviso).
 3. **Caneta (P)**: clique = canto, clique e arraste = curva, clique no 1º ponto (ou Enter) fecha.
    **Círculo (O)**: clique no centro e arraste até o raio. Com o círculo selecionado, o painel mostra
    **Ø do círculo** e **Centro X / Y** para acertar a medida exata (o círculo tem 4 pontos de curva e continua
@@ -34,6 +38,10 @@ use **Salvar** para gerar um arquivo `.wheel.json`.
    - **Unir com as cópias vizinhas** (relevos): cópias que se encostam viram uma peça só, sem degrau
      entre elas; se fecharem a volta inteira, vira um anel.
    - **Contornar parafusos**: a forma desvia de cada furo de parafuso, com a folga escolhida.
+   - **Repetir em menos raios**: em vez de se repetir em todos os raios, a forma aparece **Quantas vezes** você
+     escolher, igualmente espaçada a partir de onde foi desenhada (1 = forma única, só ali; 3 = a cada 120°).
+     Ex.: 12 raios finos e 3 grossos por cima: desenhe o grosso numa camada acima das janelas e ligue com 3.
+     Na lista de Elementos a forma mostra "· única" ou "· ×3".
    - **Parafuso dentro do chanfro** (automático): se um parafuso cai na área de chanfro de uma forma,
      o chanfro abre só em volta dele, e não na forma inteira. Num rebaixo ou relevo, o parafuso ganha
      um assento plano no fundo/topo (1,5 mm em volta do chanfro do furo) e a parede do chanfro contorna
@@ -244,11 +252,16 @@ para afundar além dele); a faixa escura à esquerda é o furo central e o trace
   continuar encaixando no aro.
 - **Arraste o meio de um trecho** para curvar (côncavo ou convexo): para cima/baixo muda quanto curva, para os
   lados muda onde fica o pico do arco (mais perto de uma ponta ou da outra). Duplo clique deixa reto de novo.
-- **Clique num trecho**: escolhe a pintura dele (slots), **Buraco (vazado)** ou **Dividir aqui** (novo ponto).
+- **Âncoras de Bézier**: **duplo clique num ponto** o deixa suave, com duas alças azuis (como na caneta do
+  Photoshop); arraste uma alça e a do outro lado gira junto, mantendo a curva lisa no ponto. Com **Alt** a alça anda
+  sozinha (canto com curva). Duplo clique de novo volta a canto. Um trecho com alça é curvado pelas alças (o ponto do
+  meio some); as alças ficam dentro do próprio trecho, então a curva nunca dobra para trás.
+- **Clique num trecho**: escolhe a pintura dele (slots), **Buraco (vazado)** ou **Dividir aqui** (novo ponto; num
+  trecho curvo o ponto novo já nasce suave e a curva não muda).
   **Clique num ponto** para apagar.
 - **Modelo**: Prato liso (igual ao automático), Disco flutuante (copo, disco côncavo, anel vazado, borda) e
   Copo central.
-- Cada ponto vira uma quina viva na malha, num círculo inteiro (sem triângulo atravessando o degrau). No desenho
+- Cada ponto de canto vira uma quina viva na malha (um ponto suave não), num círculo inteiro (sem triângulo atravessando o degrau). No desenho
   2D os degraus aparecem como círculos tracejados.
 - **Buraco (vazado)**: o trecho vira um anel aberto. As formas desenhadas por cima do anel (os raios) o atravessam e
   seguram o centro; o anel vira janelas entre elas. Sem nenhuma forma atravessando, o anel fica fechado, com aviso.

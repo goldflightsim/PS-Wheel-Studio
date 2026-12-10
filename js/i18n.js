@@ -102,13 +102,14 @@
     // seções de parâmetros
     "Roda": "Wheel", "Nome da roda": "Wheel name", "ex.: Abarth 10 raios": "e.g. Abarth 10 spoke", "Raios (repetições)": "Spokes (repeats)",
     "Aro": "Rim size", "Tala": "Width", "ET (offset)": "ET (offset)", "pol": "in", "(pol)": "(in)", "Borda": "Edge",
-    "Face até a borda (sem aba)": "Face to the edge (no lip)", "Com aba aparente": "Visible lip",
+    "Face até a borda (sem aba)": "Face to the edge (no lip)", "Face dentro do aro (com aba)": "Face inside the rim (lip)",
     "Face": "Face", "Espessura dos raios": "Spoke thickness", "Chanfro da borda": "Edge chamfer", "Concavidade pelo ET": "Concavity from ET",
     "Concavidade": "Concavity", "Curva da concavidade": "Concavity curve", "Raio do cubo plano": "Flat hub radius",
     "Furação e furo central": "Bolt pattern & center bore", "Parafusos": "Bolts", "PCD (diâmetro)": "PCD (diameter)",
     "Ø furo do parafuso": "Ø bolt hole", "Chanfro dos furos": "Hole chamfer", "Ângulo da furação": "Bolt pattern angle", "Ø furo central": "Ø center bore",
     "Tala (barril)": "Barrel", "Altura da aba": "Flange height", "Espessura da aba": "Flange thickness", "Parede": "Wall",
-    "Fundo do poço": "Drop centre depth", "Posição do poço (0 = fora)": "Drop centre position (0 = outside)", "Recuo da face": "Face recess",
+    "Fundo do poço": "Drop centre depth", "Posição do poço (0 = fora)": "Drop centre position (0 = outside)", "Recuo da face": "Face recess", "Repetir em menos raios": "Repeat on fewer spokes", "Quantas vezes": "How many times", "Só onde foi desenhada.": "Only where it was drawn.",
+    "Desligado, a forma se repete em todos os raios. Ligado, escolha quantas vezes ela aparece em volta da roda (1 = forma única). Ex.: 12 raios finos e 3 grossos por cima: os grossos numa camada acima, com 3.": "Off, the shape repeats on every spoke. On, choose how many times it appears around the wheel (1 = a single shape). E.g. 12 thin spokes with 3 thick ones on top: put the thick ones on a higher layer, with 3.", "Quanto a face fica para dentro do aro, medido da frente da aba. Face funda e plana pede ET menor: a linha de baixo diz qual.": "How far the face sits inside the rim, measured from the front of the lip. A deep, flat face needs a lower ET: the line below tells you which.",
     "Parafusos e calota": "Bolts & center cap", "Parafusos cobertos pela calota": "Bolts covered by the cap", "Gerar parafusos": "Generate bolts",
     "Sextavado (chave)": "Hex (wrench size)", "Altura da cabeça": "Head height", "Recuo da cabeça": "Head recess",
     "Gerar calota central": "Generate center cap", "Estilo do centro": "Center style", "Calota abaulada": "Domed cap",
@@ -139,7 +140,7 @@
     "Começar um projeto novo? (o atual some se não estiver salvo)": "Start a new project? (the current one is lost if not saved)",
     "Arquivo inválido: ": "Invalid file: ",
     // elementos e forma
-    "Elementos": "Elements", "Tampar": "Cover", "Furo": "Hole", "Relevo": "Raised", "Rebaixo": "Pocket", "· avançada": "· advanced", "· rampa": "· ramp",
+    "Elementos": "Elements", "Tampar": "Cover", "Furo": "Hole", "Relevo": "Raised", "Rebaixo": "Pocket", "· avançada": "· advanced", "· rampa": "· ramp", "· única": "· single",
     "Nenhuma forma ainda. Desenhe com a Caneta (P).": "No shapes yet. Draw with the Pen (P).",
     "Clique seleciona · Ctrl/Shift+clique soma ou tira · clique no grupo seleciona ele inteiro. No desenho, clicar numa forma de um grupo pega o grupo todo.":
       "Click selects · Ctrl/Shift+click adds or removes · click a group to select all of it. In the drawing, clicking a shape in a group picks the whole group.",
@@ -164,13 +165,13 @@
     "da face embaixo": "the face underneath", "da borda": "the edge",
     "Perfil próprio": "Own profile", "(curva do topo da ponta de dentro até a de fora)": "(curve of the top from the inner tip to the outer one)",
     "ponta de dentro": "inner tip", "ponta de fora": "outer tip",
-    "Topo da peça do ponto mais perto do centro (esquerda) ao mais longe (direita). Arraste os pontos; arraste o meio de um trecho para curvar; clique num trecho para dividir.":
-      "Top of the piece from the point nearest the centre (left) to the farthest (right). Drag the points; drag the middle of a segment to curve it; click a segment to split it.",
+    "Topo da peça do ponto mais perto do centro (esquerda) ao mais longe (direita). Arraste os pontos; arraste o meio de um trecho para curvar. Duplo clique num ponto: curva suave com alças (Bézier); de novo, volta a canto. Arraste as alças; com Alt, cada alça anda sozinha. Clique num trecho para dividir.":
+      "Top of the piece from the point nearest the centre (left) to the farthest (right). Drag the points; drag the middle of a segment to curve it. Double-click a point: smooth curve with handles (Bézier); again, back to a corner. Drag the handles; with Alt, each handle moves on its own. Click a segment to split it.",
     "Formato da face": "Face shape", "Automático": "Automatic", "Desenhado": "Drawn", "Modelo": "Preset", "Prato liso": "Plain dish",
     "Disco flutuante": "Floating disc", "Copo central": "Centre cup", "centro": "centre", "borda": "edge", "Pintura da face": "Face paint",
     "Buraco (vazado)": "Hole (through)", "Dividir aqui": "Split here", "Deixar reto": "Make straight", "Apagar ponto": "Delete point", "limitado pelo fundo": "limited by the back",
-    "Arraste os pontos; arraste o meio de um trecho para curvar. Clique num trecho para pintura, buraco ou dividir; clique num ponto para apagar.":
-      "Drag the points; drag the middle of a segment to curve it. Click a segment for paint, hole or split; click a point to delete it.",
+    "Arraste os pontos; arraste o meio de um trecho para curvar. Duplo clique num ponto: curva suave com alças (Bézier); de novo, volta a canto. Arraste as alças; com Alt, cada alça anda sozinha. Clique num trecho para pintura, buraco ou dividir; clique num ponto para apagar.":
+      "Drag the points; drag the middle of a segment to curve it. Double-click a point: smooth curve with handles (Bézier); again, back to a corner. Drag the handles; with Alt, each handle moves on its own. Click a segment for paint, hole or split; click a point to delete it.",
     "Buraco do perfil: desenhe raios (relevos) atravessando o anel para segurar o centro; por enquanto ele ficou fechado.":
       "Profile hole: draw spokes (raised shapes) across the ring to hold the centre; for now it stays closed.",
     "Rampa extra": "Extra ramp", "amarelo": "yellow", "Profundidade da rampa no buraco": "Ramp depth at the hole", "(mm a mais que o chanfro)": "(mm deeper than the chamfer)",
@@ -276,7 +277,8 @@
     [/^Erro ao gerar: (.*)$/s, "Generation error: $1"],
     [/^· assento Ø ([\d.]+) mm · tala ([\d.]+) mm$/, "· tyre seat Ø $1 mm · width $2 mm"],
     [/^Face Ø ([\d.]+) mm \(([\d.]+)"\) · borda da aba Ø ([\d.]+)"$/, 'Face Ø $1 mm ($2") · flange edge Ø $3"'],
-    [/^Concavidade ([\d.-]+) mm · (.*)$/, (m, a, b) => `Concavity ${a} mm · ${b === "sem aba: a borda da face é o começo da tala" ? "no lip: the face edge is where the barrel starts" : "with lip: the face sits behind the lip"}`],
+    [/^Concavidade ([\d.-]+) mm · (.*)$/, (m, a, b) => `Concavity ${a} mm · ${b === "sem aba: a borda da face é o começo da tala" ? "no lip: the face edge is where the barrel starts" : b.replace(/^com aba: a face fica (-?\d+) mm dentro do aro$/, "with lip: the face sits $1 mm inside the rim")}`],
+    [/^Face convexa \(o centro fica à frente da borda\): para ela ficar plana, use ET (-?\d+)\.$/, "Convex face (the centre stands ahead of the edge): for a flat face, use ET $1."],
     [/^(\d+) pontos · erro médio ([\d.]+) px · vira Ø ([\d.]+) mm$/, "$1 points · mean error $2 px · becomes Ø $3 mm"],
     // avisos da geração (wheel.js)
     [/^⚠ (.*)$/s, (m, a) => "⚠ " + tr(a)],
@@ -297,6 +299,8 @@
       (m, a, b) => `"${q(a)}" crosses the inner outline of "${q(b)}": it must sit fully on the chamfer or fully inside it. Ignored.`],
     [/^Chanfro de "(.*)" limitado a ([\d.]+) mm \(a forma é estreita demais para ([\d.]+) mm\)\.$/s, (m, a, b, c) => `Chamfer of "${q(a)}" limited to ${b} mm (the shape is too narrow for ${c} mm).`],
     [/^Parafusos cobertos: a calota precisa de pelo menos (\d+) mm para cobrir a furação\.$/, "Covered bolts: the cap needs at least $1 mm to cover the bolt pattern."],
+    [/^A cada ([\d.]+)°, a partir da posição desenhada\.$/, "Every $1°, starting from where it was drawn."],
+    [/^Recuo da face limitado a (\d+) mm: mais que isso a face não cabe na tala\.$/, "Face depth limited to $1 mm: any deeper and the face does not fit in the barrel."],
   ];
 
   let lang = "pt";

@@ -427,6 +427,49 @@ check("peça encaixada no rebaixo", {}, [
   console.log(`${ok ? "ok  " : "FALHA"} referência não vira malha`);
   if (!ok) fails++;
 }
+// face funda (com aba, recuo 70): fecha, o poço não entra na faixa da face e a parede da frente é Lip
+for (const q of ["game", "high"]) {
+  const res = check(`face funda dentro do aro (${q})`, { rimStyle: "lip", faceRecess: 70, et: 11, meshQuality: q, ...Wheel.QUALITY[q] }, shapes);
+  const P = res.barrel.pos, d = res.dims, rIn = d.R - Wheel.DEFAULTS.wall;
+  let minR = 1e9, lipFront = 0, lipBack = 0;
+  for (let i = 0; i < P.length; i += 3) { const z = P[i + 2]; if (z <= -70 + 0.01 && z >= -70 - 22 - 0.01) minR = Math.min(minR, Math.hypot(P[i], P[i + 1])); }
+  for (let t = 0; t < res.barrel.tris.length / 3; t++) {
+    let x = 0, y = 0, z = 0;
+    for (let k = 0; k < 3; k++) { const v = res.barrel.tris[3 * t + k]; x += P[3 * v] / 3; y += P[3 * v + 1] / 3; z += P[3 * v + 2] / 3; }
+    if (Math.hypot(x, y) < rIn + 0.5) { if (z > -70) lipFront += res.barrel.mat[t] === 2; else lipBack += res.barrel.mat[t] === 2; }
+  }
+  const big = Wheel.build({ rimStyle: "lip", faceRecess: 400 }, shapes);
+  const ok = minR > d.Rface - 1.5 && lipFront > 0 && lipBack === 0 && Math.abs(d.D) < 1 && big.warnings.some(w => w.id === "recess") && big.dims.recess < 400;
+  console.log(`${ok ? "ok  " : "FALHA"} face funda: menor raio da tala na faixa da face ${minR.toFixed(1)} (face ${d.Rface.toFixed(1)}), Lip na frente ${lipFront} / atrás ${lipBack}, recuo 400 → ${big.dims.recess.toFixed(0)}`);
+  if (!ok) fails++;
+}
+// repetir em menos raios: 12 janelas + 3 raios grossos por cima (camada 1) + 1 forma única
+{
+  const P = (r, g) => ({ x: r * Math.cos((g * Math.PI) / 180), y: r * Math.sin((g * Math.PI) / 180) });
+  const a = (105 * Math.PI) / 180, u = [Math.cos(a), Math.sin(a)], nn = [-u[1], u[0]], bar = (r0, r1, w) => [[r0, -w], [r1, -w], [r1, w], [r0, w]].map(([r, s]) => ({ x: u[0] * r + nn[0] * s, y: u[1] * r + nn[1] * s }));
+  const win = { id: "w", name: "janela", type: "hole", height: 0, chamfer: 2, nodes: [P(92, 99), P(92, 111), P(200, 109.5), P(200, 100.5)] };
+  const thick = { id: "g", name: "grosso", type: "relief", height: 3, chamfer: 2.5, layer: 1, rep: 3, nodes: bar(70, 220, 22) };
+  const one = { id: "u", name: "logo", type: "relief", height: -1.5, chamfer: 0.5, layer: 2, rep: 1, nodes: bar(120, 170, 6) };
+  for (const q of ["game", "high"]) {
+    const res = check(`repetir em menos raios (${q})`, { spokes: 12, meshQuality: q, ...Wheel.QUALITY[q] }, [win, thick, one]);
+    const c = (sh) => Wheel.copyCount({ spokes: 12 }, sh);
+    // sem o raio grosso a face tem 12 janelas; com ele, 3 viram pedaços menores. A forma única fica 1 vez.
+    const ok = c(win) === 12 && c(thick) === 3 && c(one) === 1 && c({ rep: "" }) === 12 && !res.warnings.some(w => !w.soft);
+    console.log(`${ok ? "ok  " : "FALHA"} cópias por forma: janela ${c(win)}, grosso ${c(thick)}, único ${c(one)}`);
+    if (!ok) fails++;
+  }
+}
+// perfil com âncoras de Bézier: ponto suave (alças alinhadas) não vira quina; malha fecha; alça em pé é limitada
+{
+  const prof = { pts: [{ u: 0, z: -10 }, { u: 0.45, z: 6, hi: [-0.15, -4], ho: [0.18, 4.8] }, { u: 1, z: 0, hi: [-0.2, 3] }], segs: [{}, {}] };
+  const C = Wheel.profileCurves({ faceProfile: "drawn", profile: prof }), P = C.norm({ faceProfile: "drawn", profile: prof });
+  const sl = (u) => C.eval(P, u)[1], jump = Math.abs(Math.atan(sl(0.45 - 1e-6) / 200) - Math.atan(sl(0.45 + 1e-6) / 200)) * 180 / Math.PI;
+  const steep = C.norm({ faceProfile: "drawn", profile: { pts: [{ u: 0, z: 0, ho: [0, 30] }, { u: 1, z: 0 }], segs: [{}] } });
+  const ok1 = P.segs.every(s => s.cub) && jump < 0.2 && steep.segs[0].cub[1] > 0.09;
+  for (const q of ["game", "high"]) check(`perfil com âncoras de Bézier (${q})`, { faceProfile: "drawn", profile: prof, meshQuality: q, ...Wheel.QUALITY[q] }, shapes);
+  console.log(`${ok1 ? "ok  " : "FALHA"} âncora suave sem quina (salto ${jump.toFixed(3)}°), alça em pé limitada (u ${steep.segs[0].cub[1].toFixed(2)})`);
+  if (!ok1) fails++;
+}
 // miniatura embutida no FBX: nó Video "thumb_..." com os bytes em Content
 require("../js/meshout.js"); require("../js/fbx.js");
 {

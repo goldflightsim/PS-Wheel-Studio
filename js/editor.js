@@ -370,14 +370,15 @@
   // alvos do snap: pontos e contornos de todas as formas e cópias, centro da roda e furos dos parafusos.
   // Guardado enquanto as formas e o zoom não mudam.
   Editor.prototype._snapTargets = function () {
-    const st = this.app.state, p = st.params, key = JSON.stringify(st.shapes.map(s => [s.nodes, s.outerNodes, s.subNodes])) + "|" + p.spokes + "|" + p.lugN + "|" + p.pcd + "|" + p.lugAngle + "|" + Math.round(Math.log(this.view.zoom) * 4);
+    const st = this.app.state, p = st.params, key = JSON.stringify(st.shapes.map(s => [s.nodes, s.outerNodes, s.subNodes, s.rep, s.type])) + "|" + p.spokes + "|" + p.lugN + "|" + p.pcd + "|" + p.lugAngle + "|" + Math.round(Math.log(this.view.zoom) * 4);
     if (this._snapKey === key) return this._snapCache;
-    const N = p.spokes, step = this.angleStep(), pts = [], edges = [];
+    const pts = [], edges = [];
     const samp = Math.max(0.2, 1.5 / this.view.zoom);
     for (const sh of st.shapes) for (const pa of paths(sh)) {
       if (!pa || !pa.length) continue;
       const poly = pa.length >= 3 ? G.samplePath(pa, samp) : null;
-      for (let k = 0; k < (sh.type === "ref" ? 1 : N); k++) {
+      const { N, step } = this.copiesOf(sh);
+      for (let k = 0; k < N; k++) {
         const a = k * step;
         for (const n of pa) pts.push({ p: G.rotate([[n.x, n.y]], a)[0], node: n, k });
         if (poly) edges.push(G.rotate(poly, a));
@@ -486,6 +487,12 @@
     this.app.onSelect();
   };
   Editor.prototype.angleStep = function () { return (2 * Math.PI) / this.app.state.params.spokes; };
+  // cópias de UMA forma: quantas e o passo entre elas (a forma pode repetir em menos raios ou ser única;
+  // referência nunca repete)
+  Editor.prototype.copiesOf = function (sh) {
+    const n = !sh || sh.type === "ref" ? 1 : root.WS.Wheel.copyCount(this.app.state.params, sh);
+    return { N: n, step: (2 * Math.PI) / n };
+  };
 
   // ---------------------------------------------------------------- desenho
   Editor.prototype.draw = function () {
@@ -579,7 +586,8 @@
       if (!sh.nodes || sh.nodes.length < 2) continue;
       const col = COLORS[kind(sh)];
       const pts = G.samplePath(sh.nodes, 2 / this.view.zoom + 0.5);
-      if (sh.type !== "ref") for (let k = 1; k < N; k++) this._poly(G.rotate(pts, k * step), col.fill, col.line, 0.45, 1);
+      const { N, step } = this.copiesOf(sh);
+      for (let k = 1; k < N; k++) this._poly(G.rotate(pts, k * step), col.fill, col.line, 0.45, 1);
       const isSel = sh.id === this.sel || this.multi.has(sh.id);
       if (sh.adv && sh.outerNodes && sh.outerNodes.length >= 2) {
         const op = G.samplePath(sh.outerNodes, 2 / this.view.zoom + 0.5);
@@ -811,7 +819,7 @@
       // Shift+clique na linha da forma selecionada (ou de uma cópia dela): ponto novo ali, sem mudar a curva.
       // Com "Simetria no objeto", o ponto espelhado entra junto.
       if (e.shiftKey && !ps.some(pa => pa.some(n => this._near(w, n)))) {
-        const N = sel.type === "ref" ? 1 : this.app.state.params.spokes, step = this.angleStep();
+        const { N, step } = this.copiesOf(sel);
         let hit = null;
         for (let k = 0; k < N; k++) {
           const q = G.rotate([w], -k * step)[0];
@@ -847,7 +855,6 @@
       }
     }
     // clique numa forma (original ou cópia)
-    const N = this.app.state.params.spokes, step = this.angleStep();
     // referências (SVG importado) por último e a menor primeiro: um contorno grande (aro) não tapa os de dentro
     const refA = (sh) => Math.abs(G.signedArea(G.samplePath(sh.nodes, 4)));
     const list = this.shapes().slice().reverse().sort((a, b) => layerOf(b) - layerOf(a));
@@ -856,7 +863,8 @@
     for (const sh of list) {
       if (!sh.nodes || sh.nodes.length < 3) continue;
       const pts = G.samplePath(sh.adv && sh.outerNodes && sh.outerNodes.length >= 3 ? sh.outerNodes : sh.nodes, 2);
-      for (let k = 0; k < (sh.type === "ref" ? 1 : N); k++) {
+      const { N, step } = this.copiesOf(sh);
+      for (let k = 0; k < N; k++) {
         const q = G.rotate([w], -k * step)[0];
         if (G.pointInPoly(q, pts)) {
           if (e.shiftKey || e.ctrlKey) { this.select(sh.id, "toggle", true); return; }
@@ -864,7 +872,7 @@
           if (this.selectedIds().includes(sh.id)) { this.sel = sh.id; this.selNode = -1; this.selPath = 0; this.app.onSelect(); }
           else this.select(sh.id, "set", true);
           const moving = this.selectedIds().map(id => this.shapes().find(s => s.id === id)).filter(Boolean);
-          this.drag = { mode: "shape", shape: sh, k, w0: w, list: moving.map(s => ({ s, orig: paths(s).map(pa => pa.map(n => ({ x: n.x, y: n.y }))) })) };
+          this.drag = { mode: "shape", shape: sh, k, step, w0: w, list: moving.map(s => ({ s, orig: paths(s).map(pa => pa.map(n => ({ x: n.x, y: n.y }))) })) };
           return;
         }
       }
@@ -923,7 +931,7 @@
     }
     if (d.mode === "shape") {
       // arrastar uma cópia move a original no referencial dela
-      const delta = G.rotate([[w[0] - d.w0[0], w[1] - d.w0[1]]], -d.k * this.angleStep())[0];
+      const delta = G.rotate([[w[0] - d.w0[0], w[1] - d.w0[1]]], -d.k * (d.step || this.angleStep()))[0];
       for (const { s, orig } of d.list) paths(s).forEach((pa, j) => pa.forEach((n, i) => { n.x = orig[j][i].x + delta[0]; n.y = orig[j][i].y + delta[1]; }));
       d.moved = true;
       this.app.onChange(false);

@@ -52,28 +52,81 @@
     const R = (p.aro * IN) / 2, W = p.tala * IN, c = p.lipW, Rf = R + p.flangeH, A = W + 2 * c;
     const flush = p.rimStyle !== "lip";
     const Rface = flush ? Rf : R - p.wall + 1;
-    const zEdge = flush ? 0 : -p.faceRecess;
+    // recuo da face (com aba): a face inteira (com a espessura) tem que caber dentro da tala, antes da aba de trás
+    const recMax = Math.max(0, W + c - p.faceThick - 10);
+    const recess = flush ? 0 : Math.min(+p.faceRecess || 0, recMax);
+    const zEdge = flush ? 0 : -recess;
     const zCenter = -A / 2;                 // linha de centro da tala
     const zMount = zCenter + p.et;          // face de apoio no cubo (ET positivo = para fora)
     const zHubFront = zMount + p.faceThick;
     const D = p.autoDish ? zEdge - zHubFront : p.dish;
     const rDishEnd = flush ? R : Rface;     // sem aba: a faixa entre o assento e a borda fica plana
-    return { R, W, c, Rf, A, flush, Rface, zEdge, zCenter, zMount, D, rDishEnd };
+    return { R, W, c, Rf, A, flush, Rface, zEdge, zCenter, zMount, D, rDishEnd, recess, recMax };
   }
 
   // perfil desenhado normalizado: pontos em u crescente (0 no centro, 1 na borda, z da borda = 0), um trecho
   // a menos que os pontos; trecho vazado fica reto
   function profileOf(p) {
     if (p.faceProfile !== "drawn" || !p.profile || !Array.isArray(p.profile.pts) || p.profile.pts.length < 2) return null;
-    const pts = p.profile.pts.map(q => ({ u: Math.max(0, Math.min(1, +q.u || 0)), z: +q.z || 0 })).sort((a, b) => a.u - b.u);
+    const pts = p.profile.pts.map(ptOf).sort((a, b) => a.u - b.u);
     pts[0].u = 0; pts[pts.length - 1].u = 1; pts[pts.length - 1].z = 0;
     const segs = [];
     for (let i = 0; i < pts.length - 1; i++) {
       const sg = (p.profile.segs && p.profile.segs[i]) || {};
       const hole = sg.paint === "hole";
-      segs.push({ b: hole ? 0 : +sg.b || 0, m: pkOf(sg), paint: hole ? "hole" : slotOf(sg.paint), hole });
+      segs.push(segOf({ b: hole ? 0 : +sg.b || 0, m: pkOf(sg), paint: hole ? "hole" : slotOf(sg.paint), hole }, pts[i], pts[i + 1]));
     }
     return { pts, segs };
+  }
+  // ponto do perfil: u, z e as alças de Bézier (opcionais) hi = a de entrada, ho = a de saída, [du, dz] relativos
+  // ao ponto (u em fração do perfil, z em mm)
+  // alça de comprimento zero = sem alça
+  const hOf = (h) => (Array.isArray(h) && h.length === 2 && isFinite(+h[0]) && isFinite(+h[1]) && Math.abs(+h[0]) + Math.abs(+h[1]) > 1e-6 ? [+h[0], +h[1]] : null);
+  const ptOf = (q) => ({ u: Math.max(0, Math.min(1, +q.u || 0)), z: +q.z || 0, hi: hOf(q.hi), ho: hOf(q.ho) });
+  // alça usada: dentro do próprio trecho em u e com pelo menos 10% dele (alça em pé = parede vertical)
+  const HMIN = 0.1;
+  function handleUse(h, du, out) {
+    const x = out ? Math.max(HMIN * du, Math.min(du, h[0])) : Math.min(-HMIN * du, Math.max(-du, h[0]));
+    return [x, h[1]];
+  }
+  // trecho com alça em alguma das pontas vira Bézier cúbica (x0..x3 em u, z0..z3 em mm); sem alça fica o de antes
+  // (reto ou o arco de pico móvel). bend = flecha aproximada (mm), usada para quantos círculos suaves o trecho ganha
+  function segOf(sg, a, b) {
+    sg.cub = null;
+    const du = Math.max(1e-6, b.u - a.u);
+    if (!sg.hole && (a.ho || b.hi)) {
+      const ho = a.ho ? handleUse(a.ho, du, true) : [0, 0], hi = b.hi ? handleUse(b.hi, du, false) : [0, 0];
+      let x1 = a.u + ho[0], x2 = b.u + hi[0];
+      if (x1 > x2) x1 = x2 = (x1 + x2) / 2; // curva ainda função de u (sem dobrar para trás)
+      sg.cub = [a.u, x1, x2, b.u, a.z, a.z + ho[1], b.z + hi[1], b.z];
+      sg.b = 0;
+      let mx = 0;
+      for (let k = 1; k < 16; k++) { const u = a.u + (du * k) / 16, z = cubZ(sg.cub, u)[0], l = a.z + ((b.z - a.z) * k) / 16; mx = Math.max(mx, Math.abs(z - l)); }
+      sg.bend = mx;
+    } else sg.bend = Math.abs(sg.b || 0);
+    return sg;
+  }
+  // z e dz/du da cúbica no u dado: acha t com Newton (x(t) é crescente) e bisseção de segurança
+  function cubZ(c, u) {
+    const [x0, x1, x2, x3, z0, z1, z2, z3] = c;
+    const B = (t, p0, p1, p2, p3) => { const s = 1 - t; return s * s * s * p0 + 3 * s * s * t * p1 + 3 * s * t * t * p2 + t * t * t * p3; };
+    const D = (t, p0, p1, p2, p3) => { const s = 1 - t; return 3 * (s * s * (p1 - p0) + 2 * s * t * (p2 - p1) + t * t * (p3 - p2)); };
+    if (u <= x0) u = x0; if (u >= x3) u = x3;
+    let lo = 0, hi = 1, t = (u - x0) / Math.max(1e-12, x3 - x0);
+    for (let k = 0; k < 40; k++) {
+      const f = B(t, x0, x1, x2, x3) - u;
+      if (Math.abs(f) < 1e-12) break;
+      if (f > 0) hi = t; else lo = t;
+      const d = D(t, x0, x1, x2, x3);
+      let tn = d > 1e-12 ? t - f / d : (lo + hi) / 2;
+      if (!(tn > lo && tn < hi)) tn = (lo + hi) / 2;
+      t = tn;
+    }
+    // nas pontas com alça zero a derivada em x some: mede um pouco para dentro
+    let tt = t, dx = D(t, x0, x1, x2, x3);
+    if (dx < 1e-9) { tt = Math.max(1e-4, Math.min(1 - 1e-4, t)); dx = D(tt, x0, x1, x2, x3); }
+    const dz = D(tt, z0, z1, z2, z3);
+    return [B(t, z0, z1, z2, z3), dx > 1e-12 ? dz / dx : 0];
   }
   // posição do pico da curva no trecho (0,1..0,9; 0,5 = no meio, a curva de antes)
   function pkOf(sg) { const m = sg && sg.m != null && isFinite(+sg.m) ? +sg.m : 0.5; return Math.max(0.1, Math.min(0.9, m)); }
@@ -83,6 +136,7 @@
     const { pts, segs } = P;
     let i = 0;
     while (i < pts.length - 2 && u > pts[i + 1].u) i++;
+    if (segs[i].cub) { const r = cubZ(segs[i].cub, u); return [r[0], r[1], i]; }
     const a = pts[i], b = pts[i + 1], du = Math.max(1e-6, b.u - a.u), s = Math.max(0, Math.min(1, (u - a.u) / du)), k = segs[i].b;
     if (!k) return [a.z + (b.z - a.z) * s, (b.z - a.z) / du, i];
     const m = segs[i].m == null ? 0.5 : segs[i].m, A = 1 - 2 * m;
@@ -97,9 +151,9 @@
   // z = mm somados à altura do topo; sem pintura nem buraco, e as duas pontas livres
   function shapeProfileOf(sh) {
     if (!sh || !sh.profOn || !sh.profile || !Array.isArray(sh.profile.pts) || sh.profile.pts.length < 2) return null;
-    const pts = sh.profile.pts.map(q => ({ u: Math.max(0, Math.min(1, +q.u || 0)), z: +q.z || 0 })).sort((a, b) => a.u - b.u);
+    const pts = sh.profile.pts.map(ptOf).sort((a, b) => a.u - b.u);
     pts[0].u = 0; pts[pts.length - 1].u = 1;
-    const segs = pts.slice(1).map((q, i) => { const sg = (sh.profile.segs && sh.profile.segs[i]) || {}; return { b: +sg.b || 0, m: pkOf(sg), paint: null, hole: false }; });
+    const segs = pts.slice(1).map((q, i) => { const sg = (sh.profile.segs && sh.profile.segs[i]) || {}; return segOf({ b: +sg.b || 0, m: pkOf(sg), paint: null, hole: false }, pts[i], pts[i + 1]); });
     return { pts, segs };
   }
   // faixa de raios da peça (a mesma em todas as cópias): no relevo avançado, a do contorno laranja
@@ -359,8 +413,17 @@
     return out;
   }
 
+  // quantas cópias da forma em volta da roda, igualmente espaçadas (360°/n a partir da posição desenhada):
+  // sh.rep vazio = uma por raio (o normal); 1 = forma única, só onde foi desenhada; n = n cópias
+  function copyCount(p, sh) {
+    const all = Math.max(1, Math.round(+p.spokes) || 1);
+    if (!sh || sh.rep == null || sh.rep === "") return all;
+    const n = Math.round(+sh.rep);
+    return n >= 1 ? Math.min(n, 72) : all;
+  }
+
   function collectItems(p, d, shapes, warnings, fns) {
-    const N = p.spokes, items = [];
+    const items = [];
     const holeCutters = new Map(); // id do relevo que recorta uma janela -> folga usada (mm)
     const lim = d.Rface - p.edgeChamfer - 0.5;
     const cs = Math.max(8, p.circleSegs | 0);
@@ -426,6 +489,7 @@
       const subYf = subOk ? G.ccw(G.samplePath(sh.subNodes, 0.5, 2, null, 0.01)) : null;
       // quanto a rampa do sub-chanfro desce a mais que o chanfro na borda do furo (mm), sem passar da espessura
       const subD = Math.max(0, Math.min(sh.subDepth == null || sh.subDepth === "" ? 4 : +sh.subDepth || 0, p.faceThick - 2 - (vals ? Math.max(...vals) : depth)));
+      const N = copyCount(p, sh);
       for (let k = 0; k < N; k++) {
         const a = (2 * Math.PI * k) / N;
         const it = { src: sh, type: sh.type, height: H, chamfer: 0, adv: true, depth, poly: G.rotate(outer, a), inner: G.rotate(inner, a) };
@@ -465,7 +529,7 @@
         isRamp ? (i, f) => nh(sh.nodes[i]) + (nh(sh.nodes[(i + 1) % nn]) - nh(sh.nodes[i])) * f : null, +p.curveErr || 0));
       if (poly.length < 3) continue;
       if (G.selfIntersects(poly)) { warnings.push({ id: sh.id, text: `Forma "${nm}" cruza a si mesma: ignorada.` }); continue; }
-      const copies = [], angs = [];
+      const copies = [], angs = [], N = copyCount(p, sh);
       for (let k = 0; k < N; k++) { angs.push((2 * Math.PI * k) / N); copies.push(G.rotate(poly, angs[k])); }
       let heightF = null;
       if (isRamp) {
@@ -1562,8 +1626,8 @@
       circles.push({ r: rr, crease: true });
     }
     if (prof) prof.segs.forEach((sg, i) => {
-      if (!sg.b) return;
-      const n0 = Math.min(6, Math.ceil(Math.sqrt(Math.abs(sg.b) / tol)));
+      if (!(sg.bend > 1e-6)) return;
+      const n0 = Math.min(6, Math.ceil(Math.sqrt(sg.bend / tol)));
       for (const rr of bendRings(dishZ.d, prof.pts[i].u * R, Math.min(prof.pts[i + 1].u * R, rMax), n0, +p.curveTol || 10))
         if (rr > 0.5 && rr < rMax) circles.push({ r: rr, crease: false });
     });
@@ -2012,8 +2076,8 @@
         if (Math.abs(Math.atan(da / L) - Math.atan(db / L)) >= 0.5 * Math.PI / 180) extra.push({ r: r0 + SP.pts[i].u * L, crease: true, groups });
       }
       SP.segs.forEach((sg, i) => {
-        if (!sg.b) return;
-        const n0 = Math.min(6, Math.ceil(Math.sqrt(Math.abs(sg.b) / tolC)));
+        if (!(sg.bend > 1e-6)) return;
+        const n0 = Math.min(6, Math.ceil(Math.sqrt(sg.bend / tolC)));
         const slope = (r) => profileEval(SP, Math.max(0, Math.min(1, (r - r0) / L)))[1] / L;
         for (const rr of bendRings(slope, r0 + SP.pts[i].u * L, r0 + SP.pts[i + 1].u * L, n0, +p.curveTol || 10)) extra.push({ r: rr, crease: false, groups });
       });
@@ -2049,14 +2113,20 @@
     const outboard = d.flush ? [[a0, R + 5], [c + 1.5, R + 1.5], [c + 5, R], [c + 18, R], [c + 20, R + 1.2], [c + 22, R]] : outboardLip;
     const aStart = d.flush ? a0 : 0;
 
-    const wd = p.wellDepth, lo = c + 25, hi = A - c - 25, slope = wd * 0.8;
+    // face funda (com aba): o poço vai para trás da face, senão o fundo dele atravessa a borda da face
+    const faceBack = d.flush ? 0 : d.recess + p.faceThick + 3;
+    let wd = p.wellDepth;
+    const lo = Math.max(c + 25, faceBack), hi = A - c - 25, slope = wd * 0.8;
     let ww = Math.max(0.3 * W, 40);
     if (ww + 2 * slope > hi - lo) ww = Math.max(2, hi - lo - 2 * slope);
+    if (hi - lo < 2 * slope + 2) wd = 0; // não cabe atrás da face: tala sem poço
     const free = Math.max(0, hi - lo - ww - 2 * slope);
     const x0 = lo + free * p.wellPos;
     const well = wd > 0 ? [[x0, R], [x0 + slope, R - wd], [x0 + slope + ww, R - wd], [x0 + 2 * slope + ww, R]] : [];
     const outer = outboard.concat(well, inboard);
-    const inner = [[A, R - t]].concat(well.slice().reverse().map(([a, rr]) => [a, rr - t]), [[aStart, R - t]]);
+    // com aba, a parede de dentro na frente da face é parte da aba (ganha um ponto no plano da face)
+    const lipIn = !d.flush && d.recess > 0.5 ? [[d.recess, R - t]] : [];
+    const inner = [[A, R - t]].concat(well.slice().reverse().map(([a, rr]) => [a, rr - t]), lipIn, [[aStart, R - t]]);
     const pts = [];
     for (const q of outer.concat(inner)) if (!pts.length || G.dist(q, pts[pts.length - 1]) > 1e-6) pts.push(q);
     return pts;
@@ -2074,10 +2144,12 @@
       rings.push(ids);
     }
     const L = prof.length;
-    // abas (lado de fora do assento) vão no slot Lip; o resto da tala no slot escolhido
-    const Aw = d.W + 2 * d.c;
+    // abas (lado de fora do assento) vão no slot Lip; o resto da tala no slot escolhido. Com aba aparente, o anel
+    // da frente da aba e a parede de dentro até a face também são Lip (é o que se vê da aba)
+    const Aw = d.W + 2 * d.c, rIn = d.R - p.wall;
     const segMat = prof.map((q, i) => {
-      const q2 = prof[(i + 1) % L], isLip = (x) => (x[0] <= d.c + 0.01 || x[0] >= Aw - d.c - 0.01) && x[1] >= d.R + 4.9;
+      const q2 = prof[(i + 1) % L], isLip = (x) => ((x[0] <= d.c + 0.01 || x[0] >= Aw - d.c - 0.01) && x[1] >= d.R + 4.9) ||
+        (!d.flush && x[0] <= d.recess + 0.01 && Math.abs(x[1] - rIn) < 0.01);
       return isLip(q) && isLip(q2) ? 2 : p.paintBarrel;
     });
     for (let k = 0; k < n; k++) {
@@ -2208,6 +2280,8 @@
     const face = buildFace(p, d, items, fns, warnings);
     if (fns.dishZ.clampSpans && fns.dishZ.clampSpans.length)
       warnings.push({ id: "profile", soft: true, text: `Perfil da face passa do fundo da roda (r ${fns.dishZ.clampSpans.map(([a, b]) => `${Math.round(a)}–${Math.round(b)}`).join(", ")} mm): limitado a ${PROF_MIN} mm de espessura. Para afundar mais o centro, diminua o ET.` });
+    if (!d.flush && +p.faceRecess > d.recMax + 0.01)
+      warnings.push({ id: "recess", soft: true, text: `Recuo da face limitado a ${Math.floor(d.recMax)} mm: mais que isso a face não cabe na tala.` });
     const barrel = buildBarrel(p, d);
     const misc = buildExtras(p, d, items, fns);
     if (p.lugCovered && p.lugN > 0 && (!p.capOn || capDiam(p) < capCoverD(p) - 0.01))
@@ -2247,10 +2321,10 @@
     return { verts: mesh.pos.length / 3, tris: T.length / 3, open, nonManifold };
   }
 
-  root.WS.Wheel = { DEFAULTS, QUALITY, SLOTS, slotsUsed, build, dims, stats, capCoverD, capAutoD, capDiam, keepHubR, _Mesh: Mesh,
+  root.WS.Wheel = { DEFAULTS, QUALITY, SLOTS, slotsUsed, build, dims, stats, capCoverD, capAutoD, capDiam, keepHubR, copyCount, _Mesh: Mesh,
     shapeRange: (params, sh) => shapeRange(Object.assign({}, DEFAULTS, params), sh), shapeProfileOf,
     _fns: (params) => { const p = Object.assign({}, DEFAULTS, params); return makeFns(p, dims(p)); },
     // curvas do perfil para o editor: concavidade automática, fundo e frente por raio (mm)
     profileCurves: (params) => { const p = Object.assign({}, DEFAULTS, params), d = dims(p), f = makeFns(p, d);
-      return { Rface: d.Rface, base: f.dishBase, back: f.zBack, front: f.dishZ, boreR: p.boreD / 2, pcdR: p.pcd / 2, eval: (P, u) => profileEval(P, u), norm: profileOf, minT: PROF_MIN }; } };
+      return { HMIN, handleUse, Rface: d.Rface, base: f.dishBase, back: f.zBack, front: f.dishZ, boreR: p.boreD / 2, pcdR: p.pcd / 2, eval: (P, u) => profileEval(P, u), norm: profileOf, minT: PROF_MIN }; } };
 })(typeof window !== "undefined" ? window : globalThis);
