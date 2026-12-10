@@ -1523,6 +1523,31 @@
   // Perfil desenhado: cada ponto do perfil é uma quina num círculo. Corta os triângulos da frente nesses
   // círculos (e em círculos extras nos trechos curvos), para a quina ficar numa linha da malha, com a normal de
   // cada lado. Uma aresta cortada é cortada em todos os triângulos dela (malha continua fechada); o fundo não.
+  // Círculos suaves de um trecho curvo do perfil (raios r0..r1, dz/dr = slope(r)): ficam onde a inclinação
+  // GIRA, não espalhados por igual. Com o pico do arco perto de uma ponta, quase toda a curva fica ali; com os
+  // círculos espalhados, sobrava um trecho largo e muito curvo sem nenhum, e cada triângulo em leque da borda
+  // interpolava a normal por toda essa curva de um jeito diferente (serrilhado em estrela). Quantidade: a de
+  // antes (n0) ou uma a cada max(15°, maxDeg) de giro, o que for maior (até 12); 1/4 do peso continua no comprimento.
+  function bendRings(slope, r0, r1, n0, maxDeg) {
+    if (!(r1 - r0 > 1)) return [];
+    const S = 160, ang = [], cum = [0];
+    for (let k = 0; k <= S; k++) ang.push(Math.atan(slope(r0 + ((r1 - r0) * k) / S)));
+    for (let k = 1; k <= S; k++) cum.push(cum[k - 1] + Math.abs(ang[k] - ang[k - 1]));
+    const turn = cum[S], deg = (turn * 180) / Math.PI;
+    const n = Math.min(12, Math.max(n0, Math.ceil(deg / Math.max(15, maxDeg))));
+    const cost = cum.map((c, k) => (turn > 1e-6 ? 0.75 * (c / turn) : 0) + (turn > 1e-6 ? 0.25 : 1) * (k / S));
+    const out = [];
+    for (let j = 1, k = 0; j < n; j++) {
+      const want = j / n;
+      while (k < S - 1 && cost[k + 1] < want) k++;
+      const f = (want - cost[k]) / Math.max(1e-12, cost[k + 1] - cost[k]);
+      const rr = r0 + ((r1 - r0) * (k + Math.max(0, Math.min(1, f)))) / S;
+      // círculos colados (< 2 mm) não ajudam e só criam triângulos finos
+      if (!out.length ? rr - r0 > 2 : rr - out[out.length - 1] > 2) if (r1 - rr > 2) out.push(rr);
+    }
+    return out;
+  }
+
   function profileCreases(m, p, d, dishZ, isBack, faceGroup, nEdge, extra) {
     const prof = dishZ.prof, R = d.Rface, rMax = d.Rface - Math.max(0, p.edgeChamfer) - 0.3;
     const circles = [];
@@ -1537,8 +1562,10 @@
       circles.push({ r: rr, crease: true });
     }
     if (prof) prof.segs.forEach((sg, i) => {
-      const n = sg.b ? Math.min(6, Math.ceil(Math.sqrt(Math.abs(sg.b) / tol))) : 1;
-      for (let k = 1; k < n; k++) { const rr = (prof.pts[i].u + ((prof.pts[i + 1].u - prof.pts[i].u) * k) / n) * R; if (rr > 0.5 && rr < rMax) circles.push({ r: rr, crease: false }); }
+      if (!sg.b) return;
+      const n0 = Math.min(6, Math.ceil(Math.sqrt(Math.abs(sg.b) / tol)));
+      for (const rr of bendRings(dishZ.d, prof.pts[i].u * R, Math.min(prof.pts[i + 1].u * R, rMax), n0, +p.curveTol || 10))
+        if (rr > 0.5 && rr < rMax) circles.push({ r: rr, crease: false });
     });
     for (const c of extra || []) if (c.r > 0.5 && c.r < rMax) circles.push(c);
     // quinas do limite de espessura (onde a frente encosta no mínimo acima do fundo)
@@ -1985,8 +2012,10 @@
         if (Math.abs(Math.atan(da / L) - Math.atan(db / L)) >= 0.5 * Math.PI / 180) extra.push({ r: r0 + SP.pts[i].u * L, crease: true, groups });
       }
       SP.segs.forEach((sg, i) => {
-        const n = sg.b ? Math.min(6, Math.ceil(Math.sqrt(Math.abs(sg.b) / tolC))) : 1;
-        for (let k = 1; k < n; k++) extra.push({ r: r0 + (SP.pts[i].u + ((SP.pts[i + 1].u - SP.pts[i].u) * k) / n) * L, crease: false, groups });
+        if (!sg.b) return;
+        const n0 = Math.min(6, Math.ceil(Math.sqrt(Math.abs(sg.b) / tolC)));
+        const slope = (r) => profileEval(SP, Math.max(0, Math.min(1, (r - r0) / L)))[1] / L;
+        for (const rr of bendRings(slope, r0 + SP.pts[i].u * L, r0 + SP.pts[i + 1].u * L, n0, +p.curveTol || 10)) extra.push({ r: rr, crease: false, groups });
       });
     }
     const nFront = m.pos.length / 3;
