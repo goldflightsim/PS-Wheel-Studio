@@ -820,6 +820,27 @@
       }
     }
     seatLugs(p, ok, lim, cs, bandField, warnings);
+    // relevo/rebaixo simples dentro da faixa do chanfro de um furo avançado (entre o laranja e o vermelho):
+    // fica apoiado na rampa da faixa (como o parafuso na faixa). Antes a faixa era preenchida por cima dele e a
+    // malha abria. Cruzando o contorno vermelho ou solto dentro do furo: ignorado com aviso.
+    for (const h of ok) {
+      if (h.type !== "hole" || !h.adv || !h.inner || h.dropped) continue;
+      const hb = bbox(h.poly);
+      for (const r of ok) {
+        if (r.type !== "relief" || r.adv || r.isVoid || r.island || r.dropped || r.bandOf || r.parent !== h.parent) continue;
+        if (!bbOverlap(bbox(r.poly), hb) || !G.pointInPoly(r.poly[0], h.poly) || G.polysCross(r.poly, h.poly)) continue;
+        const nm = r.src.name || r.src.id, hn = h.src.name || h.src.id;
+        if (G.polysCross(r.poly, h.inner)) {
+          warnings.push({ id: r.src.id, text: `"${nm}" cruza o contorno do furo de "${hn}": precisa ficar toda na faixa do chanfro (entre o laranja e o vermelho). Ignorada.` });
+          r.dropped = true;
+        } else if (G.pointInPoly(r.poly[0], h.inner)) {
+          warnings.push({ id: r.src.id, text: `"${nm}" está solta dentro do furo de "${hn}": ignorada.` });
+          r.dropped = true;
+        } else r.bandOf = h;
+      }
+    }
+    for (const it of ok) while (it.parent && it.parent.dropped) it.parent = it.parent.parent;
+    for (let i = ok.length - 1; i >= 0; i--) if (ok[i].dropped) ok.splice(i, 1);
     // furo avançado: quanto a faixa desce em cada ponto (rampa × profundidade, que pode mudar ao longo do
     // contorno vermelho), e o sub-chanfro, que vence onde for mais fundo
     const subWarned = new Set();
@@ -926,7 +947,13 @@
     const noProf = prof ? mkH((q) => { const rr = Math.hypot(q[0], q[1]); return fns.dishZ(rr) - fns.dishBase(rr); },
       (q) => { const rr = Math.hypot(q[0], q[1]); if (rr < 1e-9) return [0, 0]; const k = (fns.dishZ.d(rr) - fns.dishBase.d(rr)) / rr; return [k * q[0], k * q[1]]; }) : null;
     // nível de baixo de uma forma: o do pai mais o desnível em volta das peças dentro dele
-    const under = (it) => (it.parent ? hAdd(level(it.parent), dipOf(it.parent)) : hFace);
+    // relevo na faixa de um furo avançado: o de baixo é a rampa da faixa (nível do furo − profundidade)
+    const bandUnder = (h) => { const base = under(h), dF = h.dF;
+      return mkH((q) => hv(base, q) - dF(q), (q) => { const g = hg(base, q), t = dF.grad(q); return [g[0] - t[0], g[1] - t[1]]; }); };
+    // sem "Encaixar na forma de baixo" o topo segue só a curvatura da roda (a parede sobe da rampa até ele);
+    // com a opção, a altura vale a partir da rampa e o topo acompanha a faixa
+    const onBandFit = (it) => it.bandOf && !it.isLug && it.src && it.src.fit;
+    const under = (it) => (onBandFit(it) ? bandUnder(it.bandOf) : it.parent ? hAdd(level(it.parent), dipOf(it.parent)) : hFace);
     const level = (it) => {
       if (!it) return hFace;
       if (memo.has(it)) return memo.get(it);
@@ -1005,13 +1032,13 @@
       return v;
     };
     for (const it of ok) {
-      it.hParent = under(it);
+      it.hParent = it.bandOf && !it.isLug ? bandUnder(it.bandOf) : under(it); // na faixa: o pé fica sempre na rampa
       it.hSelf = it.type === "relief" ? level(it) : it.hParent;
       if (it.parent && it.parent.type !== "relief") it.parent = null;
     }
     // parafuso na faixa do chanfro de um furo: a boca do furo de parafuso acompanha a rampa do chanfro
     for (const l of ok) {
-      if (!l.bandOf) continue;
+      if (!l.bandOf || !l.isLug) continue;
       const b = l.bandOf, base = b.hParent, dF = b.dF;
       l.hParent = l.hSelf = mkH((q) => hv(base, q) - dF(q), (q) => { const g = hg(base, q), t = dF.grad(q); return [g[0] - t[0], g[1] - t[1]]; });
     }
@@ -1900,7 +1927,9 @@
       m.fill(outerRing, holes, zf, edge || chEdge, wallPaint(it), false);
     };
     const bands = [];
-    for (const it of items) {
+    // relevo na faixa de um furo avançado: monta antes do furo (a faixa usa a volta de baixo dele como buraco)
+    const order = items.filter(it => it.bandOf && !it.isLug).concat(items.filter(it => !(it.bandOf && !it.isLug)));
+    for (const it of order) {
       if (it.adv) {
         if (it.type === "relief") {
           it.frontRing = m.ring(it.poly, front(it.hParent));

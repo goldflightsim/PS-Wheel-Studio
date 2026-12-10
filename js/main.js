@@ -387,7 +387,7 @@
         ok: true, on: sh.rep != null && sh.rep !== "", set: (v) => { sh.rep = v ? 1 : null; },
         body: `<div class="row"><label>Quantas vezes</label><span class="stepper"><button id="sRepDn">−</button><input type="number" id="sRep" step="1" min="1" max="72" value="${repN}"><button id="sRepUp">+</button></span></div><div class="info" id="sRepInfo">${repInfo(repN)}</div>` },
       { k: "join", l: "Unir com as cópias vizinhas", ok: rel && !sh.adv, on: !!sh.join, set: (v) => { sh.join = v; } },
-      { k: "fit", l: "Encaixar na forma de baixo", h: "Sem folga: o rebaixo/relevo de baixo cresce e engole esta peça; a altura vale a partir do fundo dele.", ok: rel && !sh.adv, on: !!sh.fit, set: (v) => { sh.fit = v; } },
+      { k: "fit", l: "Encaixar na forma de baixo", h: "Sem folga: o rebaixo/relevo de baixo cresce e engole esta peça; a altura vale a partir do fundo dele. Na faixa do chanfro de um furo, acompanha a rampa (sem a opção, segue só a curvatura da roda).", ok: rel && !sh.adv, on: !!sh.fit, set: (v) => { sh.fit = v; } },
       { k: "fromEdge", l: "Altura medida a partir da borda", h: "O topo ignora os degraus e o buraco do perfil da face e segue só a concavidade da roda. Desligado, a altura vale a partir da face embaixo.", ok: rel && !sh.flat && drawn, on: !!sh.fromEdge, set: (v) => { sh.fromEdge = v; } },
       { k: "prof", l: "Perfil próprio", h: "Curva do topo, da ponta de dentro até a de fora.", ok: rel && !sh.flat, on: !!sh.profOn, set: (v) => { sh.profOn = v; }, body: `<div class="pfBox" id="sProfBox"></div>` },
       { k: "flat", l: sh.height < 0 ? "Fundo plano" : "Topo plano", h: "Não acompanha o que está embaixo.", ok: rel, on: !!sh.flat, set: (v) => { sh.flat = v; } },

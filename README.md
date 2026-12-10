@@ -54,6 +54,9 @@ use **Salvar** para gerar um arquivo `.wheel.json`.
      Formas dentro de um relevo/cavidade avançado podem ficar no topo/fundo ou em cima da faixa do
      chanfro (aí acompanham a inclinação); só não podem cruzar o contorno vermelho.
      O laranja precisa envolver o vermelho sem encostar. Nesse modo não há Unir nem Contornar parafusos.
+     Num furo avançado, um relevo ou rebaixo simples desenhado na faixa (entre o laranja e o vermelho)
+     sai da rampa com parede e o topo segue só a curvatura da roda; com **Encaixar na forma de baixo** a altura
+     vale a partir da rampa e o topo desce junto com ela. Ele não pode cruzar o vermelho nem ficar dentro do furo.
      - **Profundidade por ponto** (furo avançado): clique num ponto vermelho e preencha **Profundidade no
        ponto**. A faixa muda aos poucos entre os pontos: funda perto da borda e rasa perto do centro dá o
        chanfro em rampa que aplana indo para o centro. Em relevo/cavidade avançado (sem topo plano) o campo é

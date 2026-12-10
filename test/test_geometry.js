@@ -480,5 +480,22 @@ require("../js/meshout.js"); require("../js/fbx.js");
   console.log(`${ok ? "ok  " : "FALHA"} miniatura embutida no FBX`);
   if (!ok) fails++;
 }
+// relevo simples dentro da faixa do chanfro de um furo avançado (roda GWM): fica na rampa, malha fechada
+{
+  const band = [{"id":"f3","name":"Forma 3","type":"hole","height":0,"chamfer":2,"nodes":[{"x":104.83,"y":78.36,"ix":7.86,"iy":5.76,"ox":-9.73,"oy":-7.13},{"x":71.81,"y":41.71,"ix":5.26,"iy":11.21,"ox":-3.18,"oy":-6.78},{"x":84.63,"y":1.79,"ix":-4.1,"iy":1.9,"ox":11.24,"oy":-5.21},{"x":131.86,"y":-10.39,"ix":-11.27,"iy":0.2,"ox":10.29,"oy":-0.19},{"x":183.26,"y":8.19,"ix":-10.8,"iy":-7.01,"ox":3.73,"oy":2.42},{"x":159.21,"y":91.87,"ix":16.48,"iy":-13.02,"ox":-3.57,"oy":2.82}],"outerNodes":[{"x":33.39,"y":24.8,"ix":-3.39,"iy":-3.35,"ox":12.5,"oy":12.32},{"x":102.5,"y":88.86,"ix":-11.85,"iy":-5.87,"ox":10.56,"oy":5.23},{"x":189.06,"y":105.96,"ix":-8.79,"iy":5.96,"ox":14.63,"oy":-9.92},{"x":217.36,"y":16,"ix":5.18,"iy":10.83,"ox":-5.11,"oy":-10.68},{"x":134.26,"y":-19.78,"ix":28.31,"iy":1.54,"ox":-18.39,"oy":-1},{"x":43.52,"y":-5.41,"ix":10.83,"iy":-1.95,"ox":-8.65,"oy":1.56}],"chamferDepth":24,"adv":true,"join":false,"avoidLugs":false,"rep":null,"paint":null,"paintWalls":null,"paintInside":null},{"id":"f8","name":"Forma 8","type":"relief","height":4,"chamfer":2,"nodes":[{"x":191.97,"y":15.98,"ix":-2.96,"iy":0.15,"ox":2.96,"oy":-0.15},{"x":206.68,"y":17.66,"ix":-2.91,"iy":-0.69,"ox":2.91,"oy":0.69},{"x":209.46,"y":20.1,"ix":0,"iy":0,"ox":0,"oy":0},{"x":209.29,"y":24.73,"ix":0,"iy":0,"ox":0,"oy":0},{"x":205.81,"y":27.1,"ix":2.96,"iy":-0.13,"ox":-2.96,"oy":0.13},{"x":191.51,"y":25.54,"ix":2.87,"iy":0.69,"ox":-2.87,"oy":-0.69},{"x":188.62,"y":22.93,"ix":0,"iy":0,"ox":0,"oy":0},{"x":188.85,"y":17.95,"ix":0,"iy":0,"ox":0,"oy":0}],"adv":false,"layer":1,"fit":true,"join":false,"flatBase":true,"flatBaseH":-3.5,"flat":false}];
+  for (const q of ["game", "high"]) {
+    const P = Object.assign({ spokes: 5, pcd: 104, lugD: 25, boreD: 65, meshQuality: q }, Wheel.QUALITY[q]);
+    const r = check(`relevo na faixa do furo avançado (${q})`, P, band);
+    if (r.warnings.some(w => /ignorad/i.test(w.text))) { fails++; console.log("FAIL: o relevo na faixa não deveria ser ignorado"); }
+    // sem "Encaixar" o topo segue a roda (alto); com ele, acompanha a rampa da faixa (mais fundo)
+    const topZ = (res) => { let z = -1e9; const P = res.face.pos; for (let i = 0; i < P.length; i += 3) if (P[i] > 193 && P[i] < 205 && P[i + 1] > 19 && P[i + 1] < 24) z = Math.max(z, P[i + 2]); return z; };
+    const zFit = topZ(r), zFree = topZ(check(`relevo na faixa sem encaixar (${q})`, P, band.map(s => s.id === "f8" ? { ...s, fit: false } : s)));
+    if (!(zFree > zFit + 3)) { fails++; console.log("FAIL: sem encaixar o topo deveria seguir a roda, não a rampa", zFree, zFit); }
+    // dentro do furo (vermelho): ignorado com aviso
+    const inHole = band.map(s => s.id === "f8" ? { ...s, nodes: s.nodes.map(n => ({ ...n, x: n.x - 70, y: n.y + 20 })) } : s);
+    const r2 = check(`relevo solto dentro do furo avançado (${q})`, P, inHole);
+    if (!r2.warnings.some(w => /solta dentro do furo/.test(w.text))) { fails++; console.log("FAIL: relevo dentro do furo deveria avisar"); }
+  }
+}
 console.log(fails ? `FALHAS: ${fails}` : "TUDO OK");
 process.exit(fails ? 1 : 0);
