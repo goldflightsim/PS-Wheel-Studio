@@ -2170,6 +2170,8 @@
 
   function build(params, shapes) {
     const p = Object.assign({}, DEFAULTS, params);
+    // "Referência" (ex.: contornos de um SVG importado ainda sem função): só desenho, não vira malha
+    shapes = (shapes || []).filter(s => s && s.type !== "ref");
     const d = dims(p);
     const warnings = [];
     const fns = makeFns(p, d);

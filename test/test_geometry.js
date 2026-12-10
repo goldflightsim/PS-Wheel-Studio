@@ -418,5 +418,14 @@ check("peça encaixada no rebaixo", {}, [
   console.log(`${ok ? "ok  " : "FALHA"} raio mínimo das pontas: quadrado ${sq.length} pts área ${ar.toFixed(2)}, triângulo ${tri.length} pts`);
   if (!ok) fails++;
 }
+// "Referência" (contorno de SVG importado sem função) não vira malha
+{
+  const s = sample.shapes(), a = Wheel.build({}, s);
+  const ref = { id: "r1", name: "ref", type: "ref", height: 0, chamfer: 2, nodes: s[0].nodes.map(n => Object.assign({}, n, { x: n.x + 3 })) };
+  const b = Wheel.build({}, s.concat([ref]));
+  const ok = a.face.tris.length === b.face.tris.length && !b.warnings.some(w => w.id === "r1");
+  console.log(`${ok ? "ok  " : "FALHA"} referência não vira malha`);
+  if (!ok) fails++;
+}
 console.log(fails ? `FALHAS: ${fails}` : "TUDO OK");
 process.exit(fails ? 1 : 0);

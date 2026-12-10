@@ -22,6 +22,7 @@
   <div class="group">
     <button id="bImg" data-icon="image" title="Carregar foto de frente da roda">Foto de referência</button>
     <button id="bImgDel" data-icon="trash" class="icon-only" title="Remover a foto" aria-label="Remover a foto"></button>
+    <button id="bSvg" data-icon="svg" title="Importar contornos de um arquivo SVG">Importar SVG</button>
   </div>
   <div class="group">
     <button id="bUndo" data-icon="undo" class="icon-only" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"></button>
@@ -33,6 +34,7 @@
   </div>
   <input type="file" id="fOpen" accept=".json,application/json" hidden>
   <input type="file" id="fImg" accept="image/*" hidden>
+  <input type="file" id="fSvg" accept=".svg,image/svg+xml" hidden>
 </header>
 <main>
   <section class="pane">
@@ -46,6 +48,11 @@
       <button data-snap="points" data-icon="snapPoint" data-tip="Ímã nos pontos (das formas, cópias, centro e parafusos)" aria-label="Ímã nos pontos"></button>
       <button data-snap="edges" data-icon="snapEdge" data-tip="Ímã nas bordas das formas" aria-label="Ímã nas bordas"></button>
       <button data-snap="grid" data-icon="snapGrid" data-tip="Ímã na grade (Alt segura os ímãs desligados)" aria-label="Ímã na grade"></button>
+      <i class="tsep"></i>
+      <button data-mirror="line" data-icon="mirrorLine" data-tip="Simetria na linha do raio: desenhe de um lado da linha-guia do raio, a forma fecha do outro lado, igual e centrada no raio" aria-label="Simetria na linha do raio"></button>
+      <button data-mirror="v" data-icon="mirrorV" data-tip="Simetria vertical dentro do raio: o meio da fatia divide o raio em esquerda e direita; desenhe uma metade, a outra sai igual" aria-label="Simetria vertical"></button>
+      <button data-mirror="h" data-icon="mirrorH" data-tip="Simetria horizontal dentro do raio: a reta no meio do comprimento do raio divide ele em parte de dentro e de fora; desenhe uma, a outra sai igual" aria-label="Simetria horizontal"></button>
+      <button data-sym="obj" data-icon="symObj" data-tip="Simetria no objeto (M): editar um ponto da forma selecionada mexe o ponto espelhado junto" aria-label="Simetria no objeto"><kbd>M</kbd></button>
     </div>
     <canvas id="c2d" tabindex="0"></canvas>
   </section>
@@ -79,6 +86,7 @@
 <script src="js/fbx.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/icons.js"></script>
+<script src="js/svgimport.js"></script>
 <script src="js/viewer.js"></script>
 <script src="js/editor.js"></script>
 <script src="js/profile.js"></script>

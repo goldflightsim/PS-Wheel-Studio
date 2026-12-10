@@ -152,6 +152,7 @@
     panel.appendChild(tabs);
     const addSec = (id) => { const el = document.createElement("div"); el.className = "sec"; el.id = id; panel.appendChild(el); return el; };
     if (app.panelTab === "shape") {
+      if (app.svgBatch) { addSec("svgSec"); renderSvgSec(); }
       addSec("shapeSec"); renderShapeSec();
       addSec("elemSec"); renderElements();
     }
@@ -272,7 +273,7 @@
   }
 
   // ---------------------------------------------------------------- aba Elementos
-  const KIND = (sh) => sh.type === "fill" ? ["Tampar", "#8fb8ff"] : sh.type === "hole" ? ["Furo", "#ff6b6b"] : +sh.height >= 0 ? ["Relevo", "#6fdc8c"] : ["Rebaixo", "#ffb347"];
+  const KIND = (sh) => sh.type === "ref" ? ["Referência", "#9aa0aa"] : sh.type === "fill" ? ["Tampar", "#8fb8ff"] : sh.type === "hole" ? ["Furo", "#ff6b6b"] : +sh.height >= 0 ? ["Relevo", "#6fdc8c"] : ["Rebaixo", "#ffb347"];
   function renderElements() {
     const el = $("elemSec");
     if (!el) return;
@@ -330,6 +331,8 @@
     if (sh && many.length > 1) {
       const grouped = app.state.shapes.some(x => many.includes(x.id) && x.group);
       el.innerHTML = `<h3>${many.length} formas selecionadas</h3>
+        <div class="row"><label>Tipo de todas</label><select id="mType"><option value="">—</option><option value="hole">Furo (vazado)</option><option value="relief">Relevo / rebaixo</option><option value="fill">Tampar (devolve a face)</option><option value="ref">Referência (não vira malha)</option></select></div>
+        ${many.length === 2 ? `<div class="btns"><button id="mAdv">Juntar como chanfro avançado</button><span class="btip">${tipI("Para duas formas, uma dentro da outra: a de dentro vira o buraco (ou o topo/fundo) e a de fora vira a borda laranja onde o chanfro começa. A de fora deixa de existir como forma.")}</span></div>` : ""}
         <div class="row"><label>Camada <span class="unit">(soma em todas)</span></label><span class="stepper"><button id="mLayerDn">−</button><input type="text" value="±" disabled><button id="mLayerUp">+</button></span></div>
         ${rotHtml()}
         <div class="btns"><button id="mGroup">Agrupar (Ctrl+G)</button>${grouped ? `<button id="mUngroup">Desagrupar</button>` : ""}</div>
@@ -338,6 +341,12 @@
         <div class="info">Arraste qualquer uma no desenho para mover todas juntas.</div>`;
       const bump = (d) => { for (const x of app.state.shapes) if (many.includes(x.id)) x.layer = Math.round(+x.layer || 0) + d; rebuildSoon(); commit(); if ($("elemSec")) renderElements(); };
       bindRot();
+      $("mType").onchange = (e) => {
+        const t = e.target.value; if (!t) return;
+        for (const x of app.state.shapes) if (many.includes(x.id)) { x.type = t; if (t === "relief" && !x.height) x.height = 4; if (t === "fill") { x.adv = false; if (!(+x.layer > 0)) x.layer = 1; } }
+        rebuildSoon(); commit(); renderShapeSec(); if ($("elemSec")) renderElements();
+      };
+      if ($("mAdv")) $("mAdv").onclick = () => app.joinAdvanced(many);
       $("mLayerDn").onclick = () => bump(-1);
       $("mLayerUp").onclick = () => bump(1);
       $("mGroup").onclick = () => app.group();
@@ -352,7 +361,7 @@
         o contorno de um furo ou de um relevo dentro de UM raio; as outras cópias aparecem sozinhas.</div>`;
       return;
     }
-    const isFill = sh.type === "fill";
+    const isFill = sh.type === "fill", isRef = sh.type === "ref";
     const circ = WS.Editor.asCircle(sh.nodes);
     const ni = editor.selNode, node = ni >= 0 && (editor.selPath || 0) === 0 ? sh.nodes[ni] : null;
     const nRamp = sh.nodes.filter(n => n.h != null && n.h !== "" && isFinite(+n.h)).length;
@@ -387,7 +396,7 @@
         body: `<div class="row"><label>Raio preservado <span class="unit">(mm)</span>${tipI("Vazio = automático: furação + folga (num furo, mais o chanfro). O círculo verde tracejado no desenho mostra o miolo que fica.")}</label><input type="number" id="sKeepR" step="1" min="0" placeholder="${Math.round(Wheel.keepHubR(app.state.params, Object.assign({}, sh, { keepR: 0 })))}" value="${+sh.keepR > 0 ? sh.keepR : ""}"></div><div class="warn" id="sKeepWarn" style="display:none"><span>O centro ficou solto: desenhe os raios (Relevo, numa camada acima desta) atravessando o recorte, do miolo até a borda, para segurar ele.</span><button class="mini wIgn" id="sKeepIgn">Ignorar</button></div>` },
       { k: "avoid", l: "Contornar parafusos", ok: !sh.adv && !isFill, on: !!sh.avoidLugs, set: (v) => { sh.avoidLugs = v; },
         body: `<div class="row"><label>Folga em volta do furo <span class="unit">(mm)</span></label><input type="number" id="sGap" step="0.5" min="0" value="${sh.lugGap == null ? 4 : sh.lugGap}"></div>` },
-    ].filter(o => o.ok);
+    ].filter(o => o.ok && !isRef);
     const onOpts = OPTS.filter(o => o.on), offOpts = OPTS.filter(o => !o.on);
     // caixa "Ajustes": os ligados sempre à mostra (chave + campos deles); os desligados só com a caixa aberta
     const optRow = (o) => `<div class="row"><label>${o.l}${tipI(o.h)}</label><input type="checkbox" data-opt="${o.k}" ${o.on ? "checked" : ""}></div>${o.on && o.body ? `<div class="optBody">${o.body}</div>` : ""}`;
@@ -401,12 +410,14 @@
       <div class="row"><label>Tipo${isFill ? tipI("Tampar: onde esta forma passa, as formas de camadas abaixo dela somem e a face volta ao nível de base. As bordas novas do recorte ganham o chanfro da própria forma de baixo.") : ""}</label><select id="sType">
         <option value="hole" ${sh.type === "hole" ? "selected" : ""}>Furo (vazado)</option>
         <option value="relief" ${rel ? "selected" : ""}>Relevo / rebaixo</option>
-        <option value="fill" ${isFill ? "selected" : ""}>Tampar (devolve a face)</option></select></div>
+        <option value="fill" ${isFill ? "selected" : ""}>Tampar (devolve a face)</option>
+        <option value="ref" ${isRef ? "selected" : ""}>Referência (não vira malha)</option></select></div>
       <div class="row"><label>Camada${tipI("A maior cobre as menores.")}</label><span class="stepper"><button id="sLayerDn">−</button><input type="number" id="sLayer" step="1" value="${Math.round(+sh.layer || 0)}"><button id="sLayerUp">+</button></span></div>
       ${circ ? `<div class="row wide"><label>Círculo <span class="unit">(mm)</span>${tipI("Diâmetro, centro X e centro Y.")}</label><span class="combo"><span class="unit">Ø</span><input type="number" id="sCircD" step="0.5" min="0.5" value="${+(2 * circ.r).toFixed(2)}"><span class="unit">X</span><input type="number" id="sCircX" step="0.5" value="${+circ.cx.toFixed(2)}"><span class="unit">Y</span><input type="number" id="sCircY" step="0.5" value="${+circ.cy.toFixed(2)}"></span></div>` : ""}
       ${rel ? `<div class="row"><label>Altura <span class="unit">(mm)</span>${tipI("+ sobe, − rebaixa. " + rampTip)}</label><input type="number" id="sH" step="0.5" value="${sh.height}"></div>` : ""}
       ${ptHtml}
-      ${isFill ? "" : sh.adv ? `<div class="optHd advHd"><span>Edição avançada do chanfro${tipI(`Vermelho = ${sh.type === "hole" ? "o buraco" : sh.height >= 0 ? "o topo do relevo" : "o fundo da cavidade"}; laranja = onde o chanfro começa. O chanfro preenche o espaço entre os dois: mais largo = mais suave. Arraste os pontos de qualquer um dos dois contornos.`)}</span><button id="sSimple" class="optX" title="Voltar ao simples">×</button></div>
+      ${isRef ? `<div class="info">Referência: só aparece no desenho (cinza, sem cópias) e não vira malha. Escolha o Tipo para ela virar furo, relevo/rebaixo ou tampar.</div>` : ""}
+      ${isFill || isRef ? "" : sh.adv ? `<div class="optHd advHd"><span>Edição avançada do chanfro${tipI(`Vermelho = ${sh.type === "hole" ? "o buraco" : sh.height >= 0 ? "o topo do relevo" : "o fundo da cavidade"}; laranja = onde o chanfro começa. O chanfro preenche o espaço entre os dois: mais largo = mais suave. Arraste os pontos de qualquer um dos dois contornos.`)}</span><button id="sSimple" class="optX" title="Voltar ao simples">×</button></div>
         ${sh.type === "hole" ? `<div class="row"><label>Profundidade do chanfro <span class="unit">(mm)</span>${tipI(rampTip)}</label><input type="number" id="sDepth" step="0.5" min="0" value="${sh.chamferDepth == null ? (sh.chamfer || 3) : sh.chamferDepth}"></div>
         ${sh.subNodes ? `<div class="row"><label>Rampa extra no buraco <span class="unit">(mm)</span>${tipI("Profundidade a mais que o chanfro, na beira do buraco.")}</label><input type="number" id="sSubA" step="0.5" min="0" value="${sh.subDepth == null ? 4 : sh.subDepth}"></div>
         <div class="btns"><button id="sSubDraw">Redesenhar rampa extra</button><button id="sSubDel">Tirar rampa extra</button></div>` : `<div class="btns"><button id="sSubDraw">Desenhar rampa extra</button><span class="btip">${tipI("Rampa extra (amarelo): desenhe uma área que encoste ou passe por cima do buraco, dentro do laranja. Ali a superfície vira uma rampa que desce da linha amarela (quina viva, na altura do chanfro) até o buraco, mais fundo que o chanfro. Não precisa dar a volta no buraco.")}</span></div>`}` : ""}
@@ -674,6 +685,128 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
+  // ---------------------------------------------------------------- importar SVG
+  // Cada contorno fechado vira uma forma "Referência" (cinza, não vira malha) até você escolher o Tipo dela.
+  // Encaixe automático: se houver um círculo em volta de tudo, ele é o aro (centro na origem, raio = borda da face);
+  // senão o desenho inteiro cabe na face. Depois dá para ajustar escala, giro e posição no quadro "SVG importado".
+  const xfNodes = (nodes, f, lin) => nodes.map(n => {
+    const q = f(n.x, n.y), a = lin(n.ix || 0, n.iy || 0), b = lin(n.ox || 0, n.oy || 0);
+    return { x: q[0], y: q[1], ix: a[0], iy: a[1], ox: b[0], oy: b[1] };
+  });
+  app.importSvg = (text, fileName) => {
+    let r;
+    try { r = WS.SvgImport.parse(text); } catch (e) { alert(WS.I18n.t("Não consegui ler o SVG:") + " " + e.message); return; }
+    if (!r.paths.length) { alert(WS.I18n.t("Nenhum contorno fechado encontrado no SVG (linhas abertas e textos não entram).")); return; }
+    const G = WS.G, d = Wheel.dims(Object.assign({}, Wheel.DEFAULTS, app.state.params));
+    // y do SVG desce; no app sobe
+    const paths = r.paths.map(nd => nd.map(n => ({ x: n.x, y: -n.y, ix: n.ix, iy: -n.iy, ox: n.ox, oy: -n.oy })));
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const polys = paths.map(nd => G.samplePath(nd, 1e9, 6));
+    for (const P of polys) for (const q of P) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+    const W = Math.max(1e-9, x1 - x0, y1 - y0);
+    // aro: contorno quase redondo que ocupa o desenho todo
+    let rim = null;
+    polys.forEach((P, i) => {
+      let cx = 0, cy = 0; for (const q of P) { cx += q[0] / P.length; cy += q[1] / P.length; }
+      const rs = P.map(q => Math.hypot(q[0] - cx, q[1] - cy)), m = rs.reduce((a, b) => a + b, 0) / rs.length;
+      const dev = Math.max(...rs.map(v => Math.abs(v - m))) / m;
+      if (dev < 0.02 && 2 * m > 0.9 * W && (!rim || m > rim.r)) rim = { i, cx, cy, r: m };
+    });
+    const c = rim ? [rim.cx, rim.cy] : [(x0 + x1) / 2, (y0 + y1) / 2], s = d.Rface / (rim ? rim.r : W / 2);
+    // o círculo do aro só serve para encaixar: não vira forma
+    const base = paths.filter((nd, i) => !rim || i !== rim.i).map(nd => xfNodes(nd, (x, y) => [(x - c[0]) * s, (y - c[1]) * s], (x, y) => [x * s, y * s]));
+    if (!base.length) { alert(WS.I18n.t("O SVG só tinha o círculo do aro: nenhuma forma para importar.")); return; }
+    const ids = [];
+    const stem = String(fileName || "SVG").replace(/\.svg$/i, "");
+    base.forEach((nd, i) => {
+      const sh = app.newShape(JSON.parse(JSON.stringify(nd)));
+      sh.type = "ref"; sh.name = `${stem} ${i + 1}`;
+      ids.push(sh.id);
+    });
+    app.svgBatch = { ids, base, scale: 100, rot: 0, dx: 0, dy: 0, rim: !!rim, open: r.open, n: ids.length };
+    editor.multi = new Set(ids); editor.sel = ids[0]; editor.selNode = -1;
+    app.panelTab = "shape";
+    commit(); buildPanel(); rebuildSoon(); editor.fit();
+  };
+  // aplica escala/giro/posição do quadro "SVG importado" sobre a posição original da importação
+  const applySvgBatch = () => {
+    const b = app.svgBatch; if (!b) return;
+    const k = b.scale / 100, a = (b.rot * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
+    const lin = (x, y) => [k * (x * c - y * sn), k * (x * sn + y * c)];
+    b.ids.forEach((id, i) => {
+      const sh = app.state.shapes.find(x => x.id === id); if (!sh) return;
+      const q = xfNodes(b.base[i], (x, y) => { const v = lin(x, y); return [v[0] + b.dx, v[1] + b.dy]; }, lin);
+      sh.nodes.splice(0, sh.nodes.length, ...q);
+    });
+  };
+  // tira as cópias giradas de um mesmo contorno (um SVG da roda inteira traz todos os raios): fica a mais perto do topo
+  app.svgDedupe = () => {
+    const b = app.svgBatch; if (!b) return 0;
+    const G = WS.G, N = app.state.params.spokes, step = (2 * Math.PI) / N;
+    const d = Wheel.dims(Object.assign({}, Wheel.DEFAULTS, app.state.params));
+    const list = b.ids.map(id => app.state.shapes.find(x => x.id === id)).filter(Boolean).map(sh => {
+      const P = G.samplePath(sh.nodes, 2), A = G.signedArea(P);
+      let cx = 0, cy = 0; for (const q of P) { cx += q[0] / P.length; cy += q[1] / P.length; }
+      return { sh, A: Math.abs(A), c: [cx, cy], r: Math.hypot(cx, cy), ang: Math.atan2(cy, cx) };
+    });
+    const gone = new Set();
+    const topness = (e) => Math.abs(Math.atan2(Math.sin(e.ang - Math.PI / 2), Math.cos(e.ang - Math.PI / 2)));
+    for (const e of list) {
+      if (gone.has(e.sh.id) || e.r < 0.02 * d.Rface) continue; // centrado: não tem cópia girada
+      const cls = list.filter(f => !gone.has(f.sh.id) && Math.abs(f.A - e.A) <= 0.04 * Math.max(e.A, f.A) && Math.abs(f.r - e.r) <= 0.02 * d.Rface &&
+        [...Array(N).keys()].some(k => { const q = G.rotate([e.c], k * step)[0]; return Math.hypot(q[0] - f.c[0], q[1] - f.c[1]) <= 0.02 * d.Rface; }));
+      if (cls.length < 2) continue;
+      cls.sort((p, q) => topness(p) - topness(q));
+      for (const f of cls.slice(1)) gone.add(f.sh.id);
+    }
+    if (!gone.size) return 0;
+    const keep = b.ids.map((id, i) => [id, b.base[i]]).filter(([id]) => !gone.has(id));
+    b.ids = keep.map(x => x[0]); b.base = keep.map(x => x[1]);
+    app.state.shapes = app.state.shapes.filter(x => !gone.has(x.id));
+    editor.multi = new Set(b.ids.filter(id => app.state.shapes.some(x => x.id === id))); editor.sel = b.ids[0] || null;
+    return gone.size;
+  };
+  function renderSvgSec() {
+    const el = $("svgSec"), b = app.svgBatch;
+    if (!el || !b) return;
+    el.innerHTML = `<h3><span class="ttl">SVG importado</span>${tipI("Os contornos entraram como Referência (cinza): não viram malha até você escolher o Tipo de cada um. Acerte a posição aqui antes de editar os pontos.")}</h3>
+      <div class="info"><span>${b.n} contorno(s) importado(s)${b.open ? ` · ${b.open} aberto(s) ignorado(s)` : ""}.</span> <span>${b.rim ? "O círculo de fora foi usado para encaixar na borda da face e apagado." : "O desenho inteiro foi encaixado na face."}</span></div>
+      <div class="row"><label>Escala <span class="unit">(%)</span></label><input type="number" id="svS" step="0.5" min="1" value="${b.scale}"></div>
+      <div class="row"><label>Girar <span class="unit">(°)</span></label><input type="number" id="svR" step="0.5" value="${b.rot}"></div>
+      <div class="row wide"><label>Mover <span class="unit">(mm)</span></label><span class="combo"><span class="unit">X</span><input type="number" id="svX" step="0.5" value="${b.dx}"><span class="unit">Y</span><input type="number" id="svY" step="0.5" value="${b.dy}"></span></div>
+      <div class="btns"><button id="svDup">Tirar raios repetidos</button><span class="btip">${tipI("Se o SVG traz a roda inteira, apaga as cópias giradas de cada contorno e deixa uma só (a mais perto do topo): o app já repete pelo número de raios.")}</span></div>
+      <div class="info" id="svMsg" style="display:none"></div>
+      <div class="btns"><button id="svDone">Concluir posição</button><button id="svDel" class="danger">Apagar importação</button></div>`;
+    const bind = (id, k) => { $(id).oninput = (e) => { const v = parseFloat(String(e.target.value).replace(",", ".")); if (!isFinite(v) || (k === "scale" && v <= 0)) return; b[k] = v; applySvgBatch(); rebuildSoon(true); editor.dirty = true; }; $(id).onchange = () => { commit(); rebuildSoon(); }; };
+    bind("svS", "scale"); bind("svR", "rot"); bind("svX", "dx"); bind("svY", "dy");
+    $("svDup").onclick = () => {
+      const n = app.svgDedupe();
+      commit(); buildPanel(); rebuildSoon();
+      const m = $("svMsg"); if (m) { m.style.display = ""; m.textContent = n ? `${n} cópia(s) girada(s) apagada(s).` : "Nenhuma cópia girada encontrada (confira o número de raios na aba Roda)."; }
+    };
+    $("svDone").onclick = () => { app.svgBatch = null; buildPanel(); };
+    $("svDel").onclick = () => { const ids = new Set(b.ids); app.state.shapes = app.state.shapes.filter(x => !ids.has(x.id)); app.svgBatch = null; editor.select(null); commit(); buildPanel(); rebuildSoon(); };
+  }
+  // duas formas, uma dentro da outra → uma forma com chanfro avançado (de dentro = vermelho, de fora = laranja)
+  app.joinAdvanced = (ids) => {
+    const G = WS.G;
+    const [a, b] = ids.map(id => app.state.shapes.find(x => x.id === id));
+    if (!a || !b) return;
+    const Pa = G.samplePath(a.nodes, 1), Pb = G.samplePath(b.nodes, 1);
+    const inside = (P, Q) => P.every(q => G.pointInPoly(q, Q));
+    const [inner, outer] = inside(Pa, Pb) ? [a, b] : inside(Pb, Pa) ? [b, a] : [null, null];
+    if (!inner) { alert(WS.I18n.t("As duas formas precisam estar uma inteira dentro da outra, sem encostar.")); return; }
+    if (inner.type === "ref" || inner.type === "fill") inner.type = outer.type !== "ref" && outer.type !== "fill" ? outer.type : "hole";
+    if (inner.type === "relief" && !inner.height) inner.height = 4;
+    inner.outerNodes = JSON.parse(JSON.stringify(outer.nodes));
+    if (inner.chamferDepth == null) inner.chamferDepth = +inner.chamfer || 3;
+    inner.adv = true; inner.join = false; inner.avoidLugs = false;
+    app.state.shapes = app.state.shapes.filter(x => x.id !== outer.id);
+    if (app.svgBatch) { const i = app.svgBatch.ids.indexOf(outer.id); if (i >= 0) { app.svgBatch.ids.splice(i, 1); app.svgBatch.base.splice(i, 1); } }
+    editor.multi = new Set([inner.id]); editor.sel = inner.id; editor.selNode = -1;
+    commit(); buildPanel(); rebuildSoon();
+  };
+
   // ---------------------------------------------------------------- formas
   let nextId = 1;
   app.newShape = (nodes) => {
@@ -872,6 +1005,15 @@
     r.readAsDataURL(f);
     e.target.value = "";
   };
+  $("bSvg").onclick = () => $("fSvg").click();
+  $("fSvg").onchange = (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => app.importSvg(String(r.result), f.name);
+    r.readAsText(f);
+    e.target.value = "";
+  };
   $("bImgDel").onclick = () => { app.state.image = null; buildPanel(); saveSoon(); };
   $("bUndo").onclick = () => app.undo();
   $("bRedo").onclick = () => app.redo();
@@ -882,6 +1024,12 @@
     b.classList.toggle("on", !!editor.snap[b.dataset.snap]);
     b.onclick = () => { editor.setSnap(b.dataset.snap, !editor.snap[b.dataset.snap]); b.classList.toggle("on", !!editor.snap[b.dataset.snap]); };
   });
+  // simetria: caneta espelhada (V/H) e simetria no objeto selecionado
+  document.querySelectorAll("[data-mirror]").forEach(b => {
+    b.classList.toggle("on", !!editor.mirror[b.dataset.mirror]);
+    b.onclick = () => { editor.setMirror(b.dataset.mirror, !editor.mirror[b.dataset.mirror]); document.querySelectorAll("[data-mirror]").forEach(x => x.classList.toggle("on", !!editor.mirror[x.dataset.mirror])); };
+  });
+  document.querySelectorAll('[data-sym="obj"]').forEach(b => (b.onclick = () => editor.toggleObjSym()));
   document.querySelectorAll("[data-view]").forEach(b => (b.onclick = () => viewer.view(b.dataset.view)));
   $("bWire").onclick = () => { viewer.wire = !viewer.wire; $("bWire").classList.toggle("on", viewer.wire); };
   $("bFlat").onclick = () => { viewer.flat = !viewer.flat; $("bFlat").classList.toggle("on", viewer.flat); };

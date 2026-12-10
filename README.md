@@ -128,6 +128,22 @@ furo central) fica inteiro.
   **Mostrar ignorados**, em Avisos, traz de volta). Para segurar o centro, desenhe raios (relevos) numa camada
   **acima** atravessando o anel, do miolo até a borda: o anel vira as janelas entre eles.
 
+## Importar SVG
+**Importar SVG** (cabeçalho, ao lado da foto) lê os contornos FECHADOS do arquivo: path (todos os comandos, inclusive
+arcos), rect (com cantos redondos), circle, ellipse, polygon e polyline fechada, com transform em qualquer nível.
+Linhas abertas, textos, `<use>` e o que está em `<defs>` não entram. Cada furo dentro de um mesmo caminho vira
+uma forma separada.
+- Tudo entra como **Referência** (cinza, sem cópias): aparece no desenho, serve de ímã, mas **não vira malha**.
+- Encaixe automático: se houver um círculo em volta de tudo, ele é usado para encaixar (centro na origem, raio =
+  borda da face) e depois apagado, porque não serve para mais nada; senão o
+  desenho inteiro cabe na face. O quadro **SVG importado** (aba Forma) ajusta escala, giro e posição de todos
+  juntos. **Tirar raios repetidos**: num SVG da roda inteira, apaga as cópias giradas de cada contorno e deixa uma
+  (a mais perto do topo), já que o app repete pelo número de raios. **Concluir posição** fecha o quadro.
+- **Designar**: selecione uma forma e escolha o **Tipo** (Furo, Relevo/rebaixo, Tampar). Com várias selecionadas,
+  **Tipo de todas** muda todas de uma vez. Com duas selecionadas, uma dentro da outra, **Juntar como chanfro
+  avançado** faz a de dentro virar o buraco/topo (vermelho) e a de fora a borda do chanfro (laranja).
+- Clicando no desenho, as referências ficam por último e a menor ganha: o círculo do aro não tapa o que está dentro.
+
 ## Elementos (seleção, grupos, clones)
 Na aba **Forma**, **Elementos** lista todas as formas (grupos primeiro, com os membros embaixo).
 - Clique seleciona; **Ctrl/Shift+clique** soma ou tira da seleção; clique no cabeçalho do grupo pega o grupo inteiro.
@@ -149,13 +165,32 @@ Na aba **Forma**, **Elementos** lista todas as formas (grupos primeiro, com os m
 - **Grade**: grudam na grade de pontos do fundo (o passo muda com o zoom: 1, 2, 5, 10, 20, 50 mm...).
 - Ordem: pontos, depois bordas, depois grade. **Alt** segura os ímãs desligados enquanto aperta.
 
+**Simetria**, os três botões roxos embaixo dos ímãs:
+- **Simetria na linha do raio**: o eixo é a própria linha-guia do raio (do centro até a borda), a mais perto do
+  mouse. Desenhe só um lado (ex.: meio triângulo): comece em cima da linha, termine em cima da linha (ela puxa o
+  ponto) e aperte **Enter**: a forma fecha do outro lado, igual e centrada no raio.
+  Também dá para começar fora da linha: passe por dois pontos em cima dela e feche clicando no 1º ponto; a
+  borda em cima da linha vira o meio e sai uma forma só (não duas metades).
+- **Simetria vertical (dentro do raio)**: o eixo é a reta do meio da fatia entre duas linhas de raio; divide o raio
+  em lado esquerdo e direito. Liga no lugar da linha do raio (as duas não ficam ligadas juntas).
+- **Simetria horizontal**: a reta perpendicular no meio do comprimento do raio (entre o furo central e a borda da
+  face), que divide o raio em parte de dentro e de fora. Perpendicular à linha do raio quando ela está ligada,
+  senão ao meio da fatia (vertical). Com as duas ligadas, desenhe um quarto (de um eixo até o outro).
+- Os eixos aparecem roxos enquanto a caneta está ativa. Uma forma fechada longe do eixo (clique no 1º ponto) ganha
+  a cópia espelhada como outra forma. O espelho aparece ao vivo, tracejado, enquanto você desenha.
+- **Simetria no objeto (M)**: liga/desliga na forma selecionada. Com ela ligada, mexer num ponto ou alça, apagar
+  um ponto ou alternar canto/curva faz o mesmo no ponto espelhado; pontos em cima do eixo ficam presos nele.
+  Ligar numa forma torta: o lado maior (ou o do ponto selecionado) é espelhado em volta da reta que vai do centro
+  da roda até a forma. Formas feitas com a caneta espelhada já nascem com ela ligada.
+
 Desenhando com a caneta, **Ctrl+Z tira só o último ponto** (Ctrl+Y põe de volta); fora da caneta, Ctrl+Z desfaz como sempre.
 
 Desempenho: o desenho e o 3D só redesenham quando algo muda, e enquanto você arrasta um ponto ou forma o 3D
 sai em qualidade Jogo (prévia leve); ao soltar, sai na qualidade escolhida.
 
-Atalhos: V selecionar · P caneta · O círculo · I imagem · C calibrar foto · F enquadrar · Ctrl+Z / Ctrl+Y · Ctrl+D duplicar ·
-Del apaga ponto/forma · duplo clique num ponto alterna canto/curva · Alt+arrasto separa a alça ·
+Atalhos: V selecionar · P caneta · O círculo · M simetria no objeto · I imagem · C calibrar foto · F enquadrar · Ctrl+Z / Ctrl+Y · Ctrl+D duplicar ·
+Del apaga ponto/forma · **Shift+clique na linha da forma selecionada = ponto novo** (a curva não muda; com
+Simetria no objeto o ponto espelhado entra junto) · duplo clique num ponto alterna canto/curva · Alt+arrasto separa a alça ·
 botão do meio ou Espaço+arrasto move a vista.
 
 ## Ø da calota ligado ao furo central

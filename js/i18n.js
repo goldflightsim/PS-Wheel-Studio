@@ -200,19 +200,53 @@
     // nomes internos que aparecem nos avisos
     "furo central": "center bore", "furo de parafuso": "bolt hole",
     // canvas (editor.js)
-    "Selecionar (V): clique numa forma, arraste pontos/alças · Alt+arrasto separa a alça · duplo clique alterna canto/curva · Del apaga":
-      "Select (V): click a shape, drag points/handles · Alt+drag breaks the handle · double-click toggles corner/curve · Del deletes",
+    "Selecionar (V): clique numa forma, arraste pontos/alças · Shift+clique na linha = ponto novo · Alt+arrasto separa a alça · duplo clique alterna canto/curva · Del apaga":
+      "Select (V): click a shape, drag points/handles · Shift+click on the line = new point · Alt+drag breaks the handle · double-click toggles corner/curve · Del deletes",
     "Caneta (P): clique = ponto de canto · clique e arraste = curva · clique no 1º ponto ou Enter fecha · Esc cancela · Backspace desfaz ponto":
       "Pen (P): click = corner point · click and drag = curve · click the 1st point or Enter closes · Esc cancels · Backspace removes a point",
     "Imagem (I): arraste = mover · setas = 0,5 mm (Shift 5 mm) · Shift+roda = escala 1% (Ctrl 0,1%) · Alt+roda = girar 0,5° (Ctrl 0,05°)":
       "Image (I): drag = move · arrows = 0.5 mm (Shift 5 mm) · Shift+wheel = scale 1% (Ctrl 0.1%) · Alt+wheel = rotate 0.5° (Ctrl 0.05°)",
     "Calibrar (C): clique 3 ou mais pontos na borda do aro da foto (espalhados) · arraste um ponto para corrigir · Enter aplica · Backspace desfaz · Esc cancela":
       "Calibrate (C): click 3 or more points on the rim edge in the photo (spread out) · drag a point to fix it · Enter applies · Backspace undoes · Esc cancels",
+    "Referência": "Reference",
+    "Referência (não vira malha)": "Reference (not meshed)",
+    "Referência: só aparece no desenho (cinza, sem cópias) e não vira malha. Escolha o Tipo para ela virar furo, relevo/rebaixo ou tampar.": "Reference: only shown in the drawing (grey, no copies) and not meshed. Pick the Type to turn it into a hole, raise/pocket or cover.",
+    "Tipo de todas": "Type for all",
+    "Juntar como chanfro avançado": "Join as advanced chamfer",
+    "Para duas formas, uma dentro da outra: a de dentro vira o buraco (ou o topo/fundo) e a de fora vira a borda laranja onde o chanfro começa. A de fora deixa de existir como forma.": "For two shapes, one inside the other: the inner one becomes the hole (or the top/floor) and the outer one becomes the orange edge where the chamfer starts. The outer one stops being a shape of its own.",
+    "SVG importado": "Imported SVG",
+    "Os contornos entraram como Referência (cinza): não viram malha até você escolher o Tipo de cada um. Acerte a posição aqui antes de editar os pontos.": "The outlines came in as Reference (grey): they are not meshed until you pick the Type of each one. Set the position here before editing points.",
+    "O círculo de fora foi usado para encaixar na borda da face e apagado.": "The outer circle was used to fit the face edge, then deleted.",
+    "O SVG só tinha o círculo do aro: nenhuma forma para importar.": "The SVG only had the rim circle: no shape to import.",
+    "O desenho inteiro foi encaixado na face.": "The whole drawing was fitted to the face.",
+    "Escala": "Scale",
+    "Mover": "Move",
+    "Tirar raios repetidos": "Remove repeated spokes",
+    "Se o SVG traz a roda inteira, apaga as cópias giradas de cada contorno e deixa uma só (a mais perto do topo): o app já repete pelo número de raios.": "If the SVG has the whole wheel, deletes the rotated copies of each outline and keeps one (the one nearest the top): the app repeats it by the spoke count anyway.",
+    "Concluir posição": "Finish placement",
+    "Apagar importação": "Delete import",
+    "Nenhuma cópia girada encontrada (confira o número de raios na aba Roda).": "No rotated copies found (check the spoke count in the Wheel tab).",
+    "Importar SVG": "Import SVG",
+    "Importar contornos de um arquivo SVG": "Import outlines from an SVG file",
+    "Não consegui ler o SVG:": "Could not read the SVG:",
+    "Nenhum contorno fechado encontrado no SVG (linhas abertas e textos não entram).": "No closed outline found in the SVG (open lines and text are not imported).",
+    "As duas formas precisam estar uma inteira dentro da outra, sem encostar.": "The two shapes must be one fully inside the other, without touching.",
+    "Simetria na linha do raio: desenhe de um lado da linha-guia do raio, a forma fecha do outro lado, igual e centrada no raio": "Symmetry on the spoke line: draw on one side of the spoke guide line, the shape closes on the other side, equal and centred on the spoke",
+    "Simetria na linha do raio": "Symmetry on the spoke line",
+    "Simetria vertical dentro do raio: o meio da fatia divide o raio em esquerda e direita; desenhe uma metade, a outra sai igual": "Vertical symmetry inside the spoke: the middle of the slice splits the spoke into left and right; draw one half, the other comes out the same",
+    "SIMETRIA: comece e termine a metade em cima do eixo roxo (Enter fecha) ·": "SYMMETRY: start and end the half on the purple axis (Enter closes) ·",
+    "Simetria horizontal dentro do raio: a reta no meio do comprimento do raio divide ele em parte de dentro e de fora; desenhe uma, a outra sai igual": "Horizontal symmetry inside the spoke: the line at the middle of the spoke's length splits it into inner and outer parts; draw one, the other comes out the same",
+    "Simetria vertical": "Vertical symmetry", "Simetria horizontal": "Horizontal symmetry", "Simetria no objeto": "Object symmetry",
+    "Simetria no objeto (M): editar um ponto da forma selecionada mexe o ponto espelhado junto": "Object symmetry (M): editing a point of the selected shape moves its mirrored point too",
+    "Selecione uma forma para ligar a simetria nela.": "Select a shape to turn symmetry on for it.",
+    "Não deu para deixar simétrica (o contorno cruza o eixo mais de duas vezes):": "Could not make it symmetric (the outline crosses the axis more than twice):",
     "REDESENHANDO a borda do chanfro ·": "REDRAWING the chamfer edge ·", "REDESENHANDO o contorno interno ·": "REDRAWING the inner outline ·",
     "· roda = zoom · botão do meio ou Espaço+arrasto = mover vista": "· wheel = zoom · middle button or Space+drag = pan",
   };
   const q = (s) => EN[s] || s; // nome entre aspas: traduz só se for um nome interno conhecido
   const PAT = [
+    [/^(\d+) contorno\(s\) importado\(s\)(?: · (\d+) aberto\(s\) ignorado\(s\))?\.$/, (m, n, o) => `${n} outline(s) imported${o ? ` · ${o} open one(s) skipped` : ""}.`],
+    [/^(\d+) cópia\(s\) girada\(s\) apagada\(s\)\.$/, "$1 rotated copy(ies) deleted."],
     [/^Mostrar ignorados ((d+))$/, "Show ignored ($1)"],
     [/^"(.*)": o centro ficou solto (o recorte dá a volta no cubo). Desenhe raios (relevos) numa camada acima atravessando ele para segurar o centro.$/s, (m, a) => `"${q(a)}": the centre is floating (the cut goes all around the hub). Draw spokes (raised shapes) on a layer above across it to hold the centre.`],
     [/^\+ sobe, − rebaixa\. Rampa: (\d+) ponto\(s\) com altura própria; o topo é interpolado entre eles\.$/, (m, n) => `+ raises, − sinks. Ramp: ${n} point(s) with their own height; the top is interpolated between them.`],

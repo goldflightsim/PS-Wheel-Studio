@@ -36,8 +36,209 @@
     raise: { fill: "rgba(90,200,120,0.25)", line: "#6fdc8c" },
     pocket: { fill: "rgba(255,170,60,0.25)", line: "#ffb347" },
     fill: { fill: "rgba(120,170,255,0.22)", line: "#8fb8ff" },
+    ref: { fill: "rgba(200,200,210,0.06)", line: "#9aa0aa" },
   };
-  function kind(sh) { return sh.type === "fill" ? "fill" : sh.type === "hole" ? "hole" : (+sh.height >= 0 ? "raise" : "pocket"); }
+  // ---------------------------------------------------------------- simetria
+  // Eixo = reta pelo ponto (x, y) com ângulo a. Reflexão: matriz [[cos2a, sin2a], [sin2a, −cos2a]].
+  // Uma reflexão inverte o sentido do contorno, então a alça de entrada vira a de saída e vice-versa (flip).
+  function mirrorT(ax) {
+    const c = Math.cos(2 * ax.a), s = Math.sin(2 * ax.a);
+    return {
+      ax, flip: true,
+      p: (x, y) => { const dx = x - ax.x, dy = y - ax.y; return [ax.x + c * dx + s * dy, ax.y + s * dx - c * dy]; },
+      v: (x, y) => [c * x + s * y, s * x - c * y],
+    };
+  }
+  // grupo de transformações de 1 ou 2 eixos (2 eixos = as duas reflexões e a meia-volta entre elas)
+  function symGroup(axes) {
+    const M = axes.map(mirrorT);
+    if (M.length < 2) return M;
+    const [A, B] = M;
+    return [A, B, { flip: false, p: (x, y) => { const q = B.p(x, y); return A.p(q[0], q[1]); }, v: (x, y) => { const q = B.v(x, y); return A.v(q[0], q[1]); } }];
+  }
+  function xform(n, T) {
+    const q = T.p(n.x, n.y), I = T.v(n.ix || 0, n.iy || 0), O = T.v(n.ox || 0, n.oy || 0);
+    const o = T.flip ? { x: q[0], y: q[1], ix: O[0], iy: O[1], ox: I[0], oy: I[1] } : { x: q[0], y: q[1], ix: I[0], iy: I[1], ox: O[0], oy: O[1] };
+    if (n.h != null) o.h = n.h;
+    return o;
+  }
+  const axDist = (p, ax) => -(p.x - ax.x) * Math.sin(ax.a) + (p.y - ax.y) * Math.cos(ax.a);
+  function axProject(n, ax) { const d = axDist(n, ax); n.x += d * Math.sin(ax.a); n.y -= d * Math.cos(ax.a); }
+  // caminho aberto que termina no eixo: continua espelhado do outro lado (P0..Pk, M(Pk−1)..M(P0))
+  function extendEnd(path, ax) {
+    const T = mirrorT(ax), k = path.length - 1, L = path[k];
+    axProject(L, ax);
+    const o = T.v(L.ix || 0, L.iy || 0); L.ox = o[0]; L.oy = o[1];
+    return path.concat(path.slice(0, k).reverse().map(n => xform(n, T)));
+  }
+  // caminho aberto que começa e termina no eixo: fecha com a metade espelhada
+  function closeOn(path, ax) {
+    const T = mirrorT(ax), F = path[0];
+    axProject(F, ax);
+    const ext = extendEnd(path, ax);
+    ext.pop(); // = espelho do primeiro ponto, que já está no eixo
+    const i = T.v(F.ox || 0, F.oy || 0); F.ix = i[0]; F.iy = i[1];
+    return ext;
+  }
+  // cópia espelhada de um contorno fechado (mantém o sentido: inverte a ordem quando é reflexão)
+  function mirrorPath(nodes, T) { const out = nodes.map(n => xform(n, T)); return T.flip ? out.reverse() : out; }
+
+  // eixos de simetria de um contorno (no máximo 2, perpendiculares): o mais perto da direção radial primeiro.
+  // Devolve { axes, T: [...], part: [[j por nó] por transformação] } ou null.
+  function findSym(nodes, tol) {
+    tol = tol || 0.02;
+    const n = nodes.length;
+    if (n < 2) return null;
+    let cx = 0, cy = 0;
+    for (const q of nodes) { cx += q.x / n; cy += q.y / n; }
+    const cand = [];
+    const n0 = nodes[0];
+    if (Math.hypot(n0.x - cx, n0.y - cy) > 1e-6) cand.push(Math.atan2(n0.y - cy, n0.x - cx));
+    for (let j = 1; j < n; j++) cand.push(Math.atan2(nodes[j].y - n0.y, nodes[j].x - n0.x) + Math.PI / 2);
+    const htol = tol * 3;
+    const partners = (T) => {
+      const part = [];
+      for (let i = 0; i < n; i++) {
+        const m = xform(nodes[i], T);
+        let jb = -1;
+        for (let j = 0; j < n; j++) {
+          const q = nodes[j];
+          if (Math.hypot(q.x - m.x, q.y - m.y) > tol) continue;
+          if (Math.hypot((q.ix || 0) - m.ix, (q.iy || 0) - m.iy) > htol || Math.hypot((q.ox || 0) - m.ox, (q.oy || 0) - m.oy) > htol) continue;
+          jb = j; break;
+        }
+        if (jb < 0) return null;
+        part.push(jb);
+      }
+      return part;
+    };
+    const ok = [];
+    for (let a of cand) {
+      a = ((a % Math.PI) + Math.PI) % Math.PI;
+      if (ok.some(o => Math.abs(Math.sin(o.a - a)) < 1e-4)) continue;
+      const ax = { x: cx, y: cy, a };
+      const part = partners(mirrorT(ax));
+      if (part) ok.push({ a, ax, part });
+    }
+    if (!ok.length) return null;
+    const rad = Math.hypot(cx, cy) > 1e-6 ? Math.atan2(cy, cx) : Math.PI / 2;
+    ok.sort((p, q) => Math.abs(Math.sin(rad - q.a)) < Math.abs(Math.sin(rad - p.a)) ? 1 : -1);
+    const axes = [ok[0].ax];
+    const perp = ok.find(o => Math.abs(Math.cos(o.a - ok[0].a)) < 1e-4);
+    if (perp) axes.push(perp.ax);
+    const Ts = symGroup(axes);
+    const part = Ts.map(T => partners(T));
+    if (part.some(p => !p)) return { axes: [axes[0]], T: [Ts[0]], part: [part[0]] };
+    return { axes, T: Ts, part };
+  }
+  // depois de mexer no nó i: copia a mudança para os parceiros dele
+  function applySym(pa, i, S, which) {
+    if (!S) return;
+    const n = pa[i];
+    S.T.forEach((T, k) => {
+      const j = S.part[k][i];
+      if (j === i) {
+        if (!T.flip) return; // centro dos dois eixos: fica onde está
+        axProject(n, T.ax);
+        // ponto sobre o eixo: as duas alças ficam espelhadas (a que foi arrastada manda)
+        if (which === "i") { const o = T.v(n.ix || 0, n.iy || 0); n.ox = o[0]; n.oy = o[1]; }
+        else { const o = T.v(n.ox || 0, n.oy || 0); n.ix = o[0]; n.iy = o[1]; }
+        return;
+      }
+      Object.assign(pa[j], xform(n, T));
+    });
+  }
+  // deixa um contorno simétrico em volta do eixo, guardando o lado `side` (+1/−1). Corta as curvas exatamente no eixo.
+  function symmetrize(nodes, ax, side) {
+    const n = nodes.length, tol = 1e-6;
+    const s = nodes.map(q => side * axDist(q, ax));
+    const inside = s.map(v => v > tol);
+    if (!inside.some(Boolean) || inside.every(Boolean)) return null;
+    // começo da corrida: um nó de dentro cujo anterior não é de dentro; só pode haver uma
+    const starts = [];
+    for (let i = 0; i < n; i++) if (inside[i] && !inside[(i - 1 + n) % n]) starts.push(i);
+    if (starts.length !== 1) return null;
+    const run = [];
+    for (let i = starts[0]; inside[i % n] && run.length < n; i++) run.push(i % n);
+    const c = (q) => JSON.parse(JSON.stringify(q));
+    const bez = (a, b) => [[a.x, a.y], [a.x + (a.ox || 0), a.y + (a.oy || 0)], [b.x + (b.ix || 0), b.y + (b.iy || 0)], [b.x, b.y]];
+    const at = (P, t) => { const u = 1 - t; return [0, 1].map(k => u * u * u * P[0][k] + 3 * u * u * t * P[1][k] + 3 * u * t * t * P[2][k] + t * t * t * P[3][k]); };
+    const sd = (p) => side * axDist({ x: p[0], y: p[1] }, ax);
+    const cross = (P) => { // primeiro t onde a curva cruza o eixo
+      let t0 = 0, f0 = sd(P[0]);
+      for (let k = 1; k <= 64; k++) {
+        const t1 = k / 64, f1 = sd(at(P, t1));
+        if ((f0 <= 0) !== (f1 <= 0)) { let lo = t0, hi = t1; for (let it = 0; it < 50; it++) { const m = (lo + hi) / 2; if ((sd(at(P, m)) <= 0) === (f0 <= 0)) lo = m; else hi = m; } return (lo + hi) / 2; }
+        t0 = t1; f0 = f1;
+      }
+      return null;
+    };
+    const split = (P, t) => {
+      const L = (a, b) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      const q0 = L(P[0], P[1]), q1 = L(P[1], P[2]), q2 = L(P[2], P[3]), r0 = L(q0, q1), r1 = L(q1, q2), S = L(r0, r1);
+      return { q0, r0, S, r1, q2 };
+    };
+    const first = c(nodes[run[0]]), last = c(nodes[run[run.length - 1]]);
+    const mid = run.slice(1, -1).map(i => c(nodes[i]));
+    const path = [];
+    // entrada: do nó de fora (ou sobre o eixo) para o primeiro de dentro
+    const pIn = nodes[(run[0] - 1 + n) % n];
+    if (Math.abs(s[(run[0] - 1 + n) % n]) <= 1e-3) path.push(c(pIn));
+    else {
+      const P = bez(pIn, nodes[run[0]]), t = cross(P);
+      if (t == null) return null;
+      const k = split(P, t);
+      path.push({ x: k.S[0], y: k.S[1], ix: 0, iy: 0, ox: k.r1[0] - k.S[0], oy: k.r1[1] - k.S[1] });
+      first.ix = k.q2[0] - first.x; first.iy = k.q2[1] - first.y;
+    }
+    path.push(first);
+    for (const q of mid) path.push(q);
+    if (run.length > 1) path.push(last);
+    const lastIn = run.length > 1 ? last : first;
+    const pOut = nodes[(run[run.length - 1] + 1) % n];
+    if (Math.abs(s[(run[run.length - 1] + 1) % n]) <= 1e-3) path.push(c(pOut));
+    else {
+      const P = bez(nodes[run[run.length - 1]], pOut), t = cross(P);
+      if (t == null) return null;
+      const k = split(P, t);
+      lastIn.ox = k.q0[0] - lastIn.x; lastIn.oy = k.q0[1] - lastIn.y;
+      path.push({ x: k.S[0], y: k.S[1], ix: k.r0[0] - k.S[0], iy: k.r0[1] - k.S[1], ox: 0, oy: 0 });
+    }
+    return path.length >= 2 ? closeOn(path, ax) : null;
+  }
+  // ---------------------------------------------------------------- ponto novo na linha (Shift+clique)
+  const bezPts = (a, b) => [[a.x, a.y], [a.x + (a.ox || 0), a.y + (a.oy || 0)], [b.x + (b.ix || 0), b.y + (b.iy || 0)], [b.x, b.y]];
+  const bezAt = (P, t) => { const u = 1 - t; return [0, 1].map(k => u * u * u * P[0][k] + 3 * u * u * t * P[1][k] + 3 * u * t * t * P[2][k] + t * t * t * P[3][k]); };
+  // ponto do contorno fechado mais perto de p: { i (segmento i → i+1), t, d }
+  function nearestOnPath(nodes, p) {
+    let best = { i: -1, t: 0, d: Infinity };
+    const n = nodes.length;
+    for (let i = 0; i < n; i++) {
+      const P = bezPts(nodes[i], nodes[(i + 1) % n]);
+      const dist = (t) => { const q = bezAt(P, t); return Math.hypot(q[0] - p[0], q[1] - p[1]); };
+      let bt = 0, bd = Infinity;
+      for (let k = 0; k <= 48; k++) { const t = k / 48, d = dist(t); if (d < bd) { bd = d; bt = t; } }
+      let lo = Math.max(0, bt - 1 / 48), hi = Math.min(1, bt + 1 / 48);
+      for (let it = 0; it < 40; it++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; if (dist(m1) < dist(m2)) hi = m2; else lo = m1; }
+      bt = (lo + hi) / 2; bd = dist(bt);
+      if (bd < best.d) best = { i, t: bt, d: bd };
+    }
+    return best;
+  }
+  // divide o segmento i → i+1 em t (de Casteljau): a curva não muda; devolve o índice do ponto novo
+  function insertNode(nodes, i, t) {
+    const n = nodes.length, a = nodes[i], b = nodes[(i + 1) % n], P = bezPts(a, b);
+    const L = (u, v) => [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t];
+    const q0 = L(P[0], P[1]), q1 = L(P[1], P[2]), q2 = L(P[2], P[3]), r0 = L(q0, q1), r1 = L(q1, q2), S = L(r0, r1);
+    a.ox = q0[0] - a.x; a.oy = q0[1] - a.y;
+    b.ix = q2[0] - b.x; b.iy = q2[1] - b.y;
+    const nn = { x: S[0], y: S[1], ix: r0[0] - S[0], iy: r0[1] - S[1], ox: r1[0] - S[0], oy: r1[1] - S[1] };
+    nodes.splice(i + 1, 0, nn);
+    return i + 1;
+  }
+  const Sym = { nearestOnPath, insertNode, mirrorT, symGroup, xform, axDist, axProject, extendEnd, closeOn, mirrorPath, findSym, applySym, symmetrize };
+
+  function kind(sh) { return sh.type === "ref" ? "ref" : sh.type === "fill" ? "fill" : sh.type === "hole" ? "hole" : (+sh.height >= 0 ? "raise" : "pocket"); }
   const layerOf = (sh) => Math.round(+sh.layer || 0);
   // contornos editáveis de uma forma: [buraco/cavidade] e, na edição avançada, [borda do chanfro]
   // contornos editáveis: vermelho, laranja (avançada) e amarelo (sub-chanfro de furo avançado)
@@ -76,7 +277,85 @@
     catch (e) { this.snap = { points: true, edges: false, grid: false }; }
     this.snapHit = null;
     this.penFuture = [];
+    // simetria da caneta: eixo vertical (x = 0) e/ou horizontal (y = 0) pelo centro da roda
+    try { this.mirror = Object.assign({ line: false, v: false, h: false }, JSON.parse(localStorage.getItem("ps-wheel-studio-mirror") || "{}")); }
+    catch (e) { this.mirror = { line: false, v: false, h: false }; }
+    if (this.mirror.line && this.mirror.v) this.mirror.v = false;
   }
+  Editor.prototype.setMirror = function (k, on) {
+    this.mirror[k] = on;
+    // linha do raio e vertical (meio da fatia) são eixos diferentes do mesmo raio: uma desliga a outra
+    if (on && k === "line") this.mirror.v = false;
+    if (on && k === "v") this.mirror.line = false;
+    try { localStorage.setItem("ps-wheel-studio-mirror", JSON.stringify(this.mirror)); } catch (e) { /* sem armazenamento */ }
+    this.dirty = true;
+  };
+  // eixos da caneta espelhada:
+  // "linha do raio" = a linha-guia do raio mais perto (do centro até a borda): desenhe um lado, fecha do outro;
+  // "vertical" = a reta do meio da fatia entre duas linhas de raio (divide o raio em esquerda/direita);
+  // "horizontal" = a reta perpendicular no meio do comprimento do raio (entre o furo central e a borda da face):
+  //   perpendicular à linha do raio quando ela está ligada, senão ao meio da fatia entre duas linhas
+  Editor.prototype.sectorOf = function (pt) {
+    const step = this.angleStep();
+    if (!pt) return 0;
+    const a = Math.atan2(pt[1] != null ? pt[1] : pt.y, pt[0] != null ? pt[0] : pt.x) - Math.PI / 2;
+    return Math.floor((((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / step) % this.app.state.params.spokes;
+  };
+  Editor.prototype.mirrorAxes = function (pt) {
+    const out = [];
+    if (!this.mirror.line && !this.mirror.v && !this.mirror.h) return out;
+    const p = Object.assign({}, root.WS.Wheel.DEFAULTS, this.app.state.params), d = root.WS.Wheel.dims(p);
+    const step = this.angleStep(), q = pt || (this.pen && this.pen[0]) || this.mouse;
+    const qa = Math.atan2(q[1] != null ? q[1] : q.y, q[0] != null ? q[0] : q.x);
+    const rMid = (p.boreD / 2 + d.Rface) / 2;
+    let b;
+    if (this.mirror.line) {
+      b = Math.PI / 2 + Math.round((qa - Math.PI / 2) / step) * step; // linha do raio mais perto
+      out.push({ x: 0, y: 0, a: b, len: [0, d.Rface * 1.04], kind: "line" });
+    } else {
+      b = Math.PI / 2 + (this.sectorOf(q) + 0.5) * step; // meio da fatia
+      if (this.mirror.v) out.push({ x: 0, y: 0, a: b, len: [0, d.Rface * 1.04], kind: "v" });
+    }
+    if (this.mirror.h) {
+      const half = Math.min(d.Rface, rMid * Math.tan(Math.min(step / 2, 1.2)) * 1.15) * (this.mirror.line ? 2 : 1);
+      out.push({ x: rMid * Math.cos(b), y: rMid * Math.sin(b), a: b + Math.PI / 2, len: [-half, half], kind: "h" });
+    }
+    return out;
+  };
+  // "Simetria no objeto": liga/desliga na forma selecionada. Ligar numa forma que não é simétrica
+  // espelha o lado maior (ou o lado do ponto selecionado) em volta da reta do centro da roda até ela.
+  Editor.prototype.toggleObjSym = function () {
+    const ids = this.selectedIds();
+    const list = this.shapes().filter(s => ids.includes(s.id));
+    if (!list.length) { alert(T("Selecione uma forma para ligar a simetria nela.")); return; }
+    const on = !list.every(s => s.sym);
+    const fail = [];
+    for (const sh of list) {
+      if (!on) { delete sh.sym; continue; }
+      if (findSym(sh.nodes)) { sh.sym = true; continue; }
+      let cx = 0, cy = 0;
+      for (const q of sh.nodes) { cx += q.x / sh.nodes.length; cy += q.y / sh.nodes.length; }
+      const ax = { x: cx, y: cy, a: Math.hypot(cx, cy) > 1e-6 ? Math.atan2(cy, cx) : Math.PI / 2 };
+      let side = 0;
+      const pa = paths(sh)[this.selPath || 0];
+      if (sh.id === this.sel && this.selNode >= 0 && pa === sh.nodes && sh.nodes[this.selNode]) side = Math.sign(axDist(sh.nodes[this.selNode], ax));
+      if (!side) { // lado com mais área
+        const P = G.samplePath(sh.nodes, 2);
+        let a = 0; for (const q of P) a += axDist({ x: q[0], y: q[1] }, ax);
+        side = a >= 0 ? 1 : -1;
+      }
+      const nn = symmetrize(sh.nodes, ax, side) || symmetrize(sh.nodes, ax, -side);
+      if (!nn || nn.length < 3) { fail.push(sh.name); continue; }
+      sh.nodes = nn;
+      if (sh.adv && sh.outerNodes) { const on2 = symmetrize(sh.outerNodes, ax, side); if (on2 && on2.length >= 3) sh.outerNodes = on2; }
+      sh.sym = true;
+      this.selNode = -1;
+    }
+    if (fail.length) alert(T("Não deu para deixar simétrica (o contorno cruza o eixo mais de duas vezes):") + " " + fail.join(", "));
+    this.app.onChange(true);
+  };
+  // parceiros de simetria do contorno j da forma (só com "Simetria no objeto" ligada)
+  Editor.prototype._symOf = function (sh, pa) { return sh && sh.sym ? findSym(pa) : null; };
   Editor.prototype.setSnap = function (k, on) {
     this.snap[k] = on;
     try { localStorage.setItem("ps-wheel-studio-snap", JSON.stringify(this.snap)); } catch (e) { /* sem armazenamento */ }
@@ -98,7 +377,7 @@
     for (const sh of st.shapes) for (const pa of paths(sh)) {
       if (!pa || !pa.length) continue;
       const poly = pa.length >= 3 ? G.samplePath(pa, samp) : null;
-      for (let k = 0; k < N; k++) {
+      for (let k = 0; k < (sh.type === "ref" ? 1 : N); k++) {
         const a = k * step;
         for (const n of pa) pts.push({ p: G.rotate([[n.x, n.y]], a)[0], node: n, k });
         if (poly) edges.push(G.rotate(poly, a));
@@ -127,6 +406,18 @@
         for (const n of this.pen || []) { if (n === (this.drag && this.drag.node)) continue; const d = Math.hypot(n.x - w[0], n.y - w[1]); if (d < bd) { bd = d; best = [n.x, n.y]; } }
         if (best) { this.snapHit = { p: best, kind: "point" }; return [best[0], best[1]]; }
       }
+    }
+    // caneta com simetria: o eixo puxa o ponto (para começar e terminar a metade em cima dele)
+    if (this.tool === "pen") {
+      let best = null, bd = r;
+      for (const ax of this.mirrorAxes(this.pen && this.pen.length ? null : w)) {
+        const q = { x: w[0], y: w[1] }, d = Math.abs(axDist(q, ax));
+        if (d < bd) { bd = d; axProject(q, ax); best = [q.x, q.y]; }
+      }
+      if (best) { this.snapHit = { p: best, kind: "edge" }; return best; }
+    }
+    if (s.points || s.edges) {
+      const T = this._snapTargets();
       if (s.edges) {
         let best = null, bd = r;
         for (const E of T.edges) {
@@ -288,7 +579,7 @@
       if (!sh.nodes || sh.nodes.length < 2) continue;
       const col = COLORS[kind(sh)];
       const pts = G.samplePath(sh.nodes, 2 / this.view.zoom + 0.5);
-      for (let k = 1; k < N; k++) this._poly(G.rotate(pts, k * step), col.fill, col.line, 0.45, 1);
+      if (sh.type !== "ref") for (let k = 1; k < N; k++) this._poly(G.rotate(pts, k * step), col.fill, col.line, 0.45, 1);
       const isSel = sh.id === this.sel || this.multi.has(sh.id);
       if (sh.adv && sh.outerNodes && sh.outerNodes.length >= 2) {
         const op = G.samplePath(sh.outerNodes, 2 / this.view.zoom + 0.5);
@@ -313,6 +604,40 @@
     // pontos e alças da forma selecionada
     const sel = this.selected();
     if (sel && this.tool !== "pen") paths(sel).forEach((pa, j) => this._handles(pa, true, j === (this.selPath || 0), sel.type === "hole"));
+    // eixos de simetria: os da caneta (enquanto ela está ativa) e o da forma selecionada com "Simetria no objeto"
+    {
+      const axLine = (ax, col, dash) => {
+        const L = ax.len || [-4000, 4000], c = Math.cos(ax.a), sn = Math.sin(ax.a);
+        const a = this.toScreen(ax.x + c * L[0], ax.y + sn * L[0]), b = this.toScreen(ax.x + c * L[1], ax.y + sn * L[1]);
+        ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash(dash);
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.restore();
+      };
+      if (this.tool === "pen") for (const ax of this.mirrorAxes()) axLine(ax, "rgba(196,140,255,0.75)", [8, 5]);
+      if (sel && sel.sym && this.tool !== "pen") { const S = findSym(sel.nodes); if (S) for (const ax of S.axes) axLine(ax, "rgba(196,140,255,0.55)", [3, 4]); }
+    }
+    // espelho ao vivo do que a caneta está desenhando
+    if (this.pen && this.pen.length && this.tool === "pen" && this.mirrorAxes().length) {
+      const live = this.pen.slice();
+      if (!this.drag) live.push({ x: this.mouse[0], y: this.mouse[1], ix: 0, iy: 0, ox: 0, oy: 0 });
+      ctx.save(); ctx.strokeStyle = "rgba(196,140,255,0.9)"; ctx.lineWidth = 1.3; ctx.setLineDash([5, 4]);
+      for (const Tr of symGroup(this.mirrorAxes())) {
+        const m = live.map(n => xform(n, Tr));
+        // o espelho percorre o caminho ao contrário: usar as alças trocadas de volta para desenhar no mesmo sentido
+        ctx.beginPath();
+        const s0 = this.toScreen(m[0].x, m[0].y); ctx.moveTo(s0[0], s0[1]);
+        for (let i = 1; i < m.length; i++) {
+          const a = m[i - 1], b = m[i];
+          const ao = Tr.flip ? [a.ix, a.iy] : [a.ox, a.oy], bi = Tr.flip ? [b.ox, b.oy] : [b.ix, b.iy];
+          const c1 = this.toScreen(a.x + (ao[0] || 0), a.y + (ao[1] || 0)), c2 = this.toScreen(b.x + (bi[0] || 0), b.y + (bi[1] || 0)), e = this.toScreen(b.x, b.y);
+          ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], e[0], e[1]);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // botão "Simetria no objeto" aceso quando a forma selecionada está com ela ligada
+    if (this._symBtn === undefined) this._symBtn = document.querySelector('[data-sym="obj"]');
+    if (this._symBtn) this._symBtn.classList.toggle("on", !!(sel && sel.sym));
     // caneta em andamento
     if (this.pen && this.pen.length) {
       ctx.beginPath();
@@ -376,14 +701,15 @@
     ctx.fillStyle = "rgba(255,255,255,0.55)";
     ctx.font = "12px Segoe UI, sans-serif";
     const hint = {
-      select: "Selecionar (V): clique numa forma, arraste pontos/alças · Alt+arrasto separa a alça · duplo clique alterna canto/curva · Del apaga",
+      select: "Selecionar (V): clique numa forma, arraste pontos/alças · Shift+clique na linha = ponto novo · Alt+arrasto separa a alça · duplo clique alterna canto/curva · Del apaga",
       pen: "Caneta (P): clique = ponto de canto · clique e arraste = curva · clique no 1º ponto ou Enter fecha · Esc cancela · Backspace desfaz ponto",
       image: "Imagem (I): arraste = mover · setas = 0,5 mm (Shift 5 mm) · Shift+roda = escala 1% (Ctrl 0,1%) · Alt+roda = girar 0,5° (Ctrl 0,05°)",
       circle: "Círculo (O): clique no centro e arraste até o raio · depois ajuste o Ø e o centro no painel",
       calib: "Calibrar (C): clique 3 ou mais pontos na borda do aro da foto (espalhados) · arraste um ponto para corrigir · Enter aplica · Backspace desfaz · Esc cancela",
     }[this.tool];
+    const symHint = this.tool === "pen" && this.mirrorAxes().length ? T("SIMETRIA: comece e termine a metade em cima do eixo roxo (Enter fecha) ·") + " " : "";
     const tgtHint = this.tool === "pen" && this.app.penTarget ? (this.app.penTarget.which === "outer" ? "REDESENHANDO a borda do chanfro · " : this.app.penTarget.which === "sub" ? "DESENHANDO a rampa extra (encoste ou passe por cima do buraco) · " : "REDESENHANDO o contorno interno · ") : "";
-    ctx.fillText((tgtHint ? T(tgtHint) + " " : "") + T(hint) + "   " + T("· roda = zoom · botão do meio ou Espaço+arrasto = mover vista"), 10, h - 10);
+    ctx.fillText(symHint + (tgtHint ? T(tgtHint) + " " : "") + T(hint) + "   " + T("· roda = zoom · botão do meio ou Espaço+arrasto = mover vista"), 10, h - 10);
     const wm = this.toWorld(this.mouse[2] || 0, this.mouse[3] || 0);
     ctx.fillText(`x ${wm[0].toFixed(1)}  y ${wm[1].toFixed(1)} mm   r ${Math.hypot(wm[0], wm[1]).toFixed(1)} mm`, 10, h - 28); // acima da dica (o topo tem o título flutuante)
   };
@@ -465,7 +791,7 @@
     if (this.tool === "circle") { const c = this.snapPoint(w, e); this.circ = { cx: c[0], cy: c[1], r: 0 }; this.drag = { mode: "circle" }; return; }
     if (this.tool === "pen") {
       if (!this.pen) this.pen = [];
-      if (this.pen.length > 2 && this._near(w, this.pen[0])) { this._finishPen(); return; }
+      if (this.pen.length > 2 && this._near(w, this.pen[0])) { this._finishPen(true); return; }
       const sw = this.snapPoint(w, e);
       this.penFuture = [];
       const n = { x: sw[0], y: sw[1], ix: 0, iy: 0, ox: 0, oy: 0 };
@@ -479,25 +805,58 @@
       const ps = paths(sel);
       for (let j = 0; j < ps.length; j++) for (let i = 0; i < ps[j].length; i++) {
         const n = ps[j][i];
-        if ((n.ox || n.oy) && this._near(w, n, n.ox, n.oy)) { this.drag = { mode: "handle", node: n, which: "o", free: e.altKey }; this.selNode = i; this.selPath = j; return; }
-        if ((n.ix || n.iy) && this._near(w, n, n.ix, n.iy)) { this.drag = { mode: "handle", node: n, which: "i", free: e.altKey }; this.selNode = i; this.selPath = j; return; }
+        if ((n.ox || n.oy) && this._near(w, n, n.ox, n.oy)) { this.drag = { mode: "handle", node: n, which: "o", free: e.altKey, pa: ps[j], i, sym: this._symOf(sel, ps[j]) }; this.selNode = i; this.selPath = j; return; }
+        if ((n.ix || n.iy) && this._near(w, n, n.ix, n.iy)) { this.drag = { mode: "handle", node: n, which: "i", free: e.altKey, pa: ps[j], i, sym: this._symOf(sel, ps[j]) }; this.selNode = i; this.selPath = j; return; }
+      }
+      // Shift+clique na linha da forma selecionada (ou de uma cópia dela): ponto novo ali, sem mudar a curva.
+      // Com "Simetria no objeto", o ponto espelhado entra junto.
+      if (e.shiftKey && !ps.some(pa => pa.some(n => this._near(w, n)))) {
+        const N = sel.type === "ref" ? 1 : this.app.state.params.spokes, step = this.angleStep();
+        let hit = null;
+        for (let k = 0; k < N; k++) {
+          const q = G.rotate([w], -k * step)[0];
+          for (let j = 0; j < ps.length; j++) {
+            if (ps[j].length < 2) continue;
+            const r = nearestOnPath(ps[j], q);
+            if (r.d * this.view.zoom <= HIT && (!hit || r.d < hit.r.d)) hit = { j, r, q };
+          }
+        }
+        if (hit) {
+          const pa = ps[hit.j], S = this._symOf(sel, pa);
+          const ni = insertNode(pa, hit.r.i, hit.r.t);
+          const added = [pa[ni]];
+          if (S) for (const Tr of S.T) {
+            const m = Tr.p(pa[ni].x, pa[ni].y);
+            if (pa.some(n => Math.hypot(n.x - m[0], n.y - m[1]) < 1e-6)) continue; // ponto em cima do eixo
+            const r = nearestOnPath(pa, m);
+            if (r.d < 0.05) { const k2 = insertNode(pa, r.i, r.t); const p2 = pa[k2]; p2.x = m[0]; p2.y = m[1]; added.push(p2); }
+          }
+          this.selPath = hit.j; this.selNode = pa.indexOf(added[0]);
+          this.app.onSelect();
+          this.app.onChange(true);
+          return;
+        }
       }
       for (let j = 0; j < ps.length; j++) for (let i = 0; i < ps[j].length; i++) {
         if (this._near(w, ps[j][i])) {
           this.selNode = i; this.selPath = j;
           this.app.onSelect();
-          this.drag = { mode: "node", node: ps[j][i], w0: w, x0: ps[j][i].x, y0: ps[j][i].y };
+          this.drag = { mode: "node", node: ps[j][i], w0: w, x0: ps[j][i].x, y0: ps[j][i].y, pa: ps[j], i, sym: this._symOf(sel, ps[j]) };
           return;
         }
       }
     }
     // clique numa forma (original ou cópia)
     const N = this.app.state.params.spokes, step = this.angleStep();
+    // referências (SVG importado) por último e a menor primeiro: um contorno grande (aro) não tapa os de dentro
+    const refA = (sh) => Math.abs(G.signedArea(G.samplePath(sh.nodes, 4)));
     const list = this.shapes().slice().reverse().sort((a, b) => layerOf(b) - layerOf(a));
+    const refs = list.filter(s => s.type === "ref" && s.nodes && s.nodes.length >= 3).sort((a, b) => refA(a) - refA(b));
+    list.splice(0, list.length, ...list.filter(s => s.type !== "ref"), ...refs);
     for (const sh of list) {
       if (!sh.nodes || sh.nodes.length < 3) continue;
       const pts = G.samplePath(sh.adv && sh.outerNodes && sh.outerNodes.length >= 3 ? sh.outerNodes : sh.nodes, 2);
-      for (let k = 0; k < N; k++) {
+      for (let k = 0; k < (sh.type === "ref" ? 1 : N); k++) {
         const q = G.rotate([w], -k * step)[0];
         if (G.pointInPoly(q, pts)) {
           if (e.shiftKey || e.ctrlKey) { this.select(sh.id, "toggle", true); return; }
@@ -549,6 +908,7 @@
         const L = Math.hypot(n[ox], n[oy]), l = Math.hypot(hx, hy) || 1;
         if (L > 0) { n[ox] = (-hx / l) * L; n[oy] = (-hy / l) * L; }
       }
+      applySym(d.pa, d.i, d.sym, d.which);
       this.app.onChange(false);
       return;
     }
@@ -557,6 +917,7 @@
       // o próprio ponto (e as cópias dele) não serve de alvo
       const s = this.snapPoint(raw, e, (n) => n === d.node);
       d.node.x = s[0]; d.node.y = s[1];
+      applySym(d.pa, d.i, d.sym);
       this.app.onChange(false);
       return;
     }
@@ -598,12 +959,14 @@
     if (!pa) return;
     const i = pa.findIndex(n => this._near(w, n));
     const n = pa[i];
+    const S = this._symOf(sel, pa);
     if (n.ix || n.iy || n.ox || n.oy) { n.ix = n.iy = n.ox = n.oy = 0; }
     else {
       const a = pa[(i - 1 + pa.length) % pa.length], b = pa[(i + 1) % pa.length];
       const tx = (b.x - a.x) / 6, ty = (b.y - a.y) / 6;
       n.ox = tx; n.oy = ty; n.ix = -tx; n.iy = -ty;
     }
+    applySym(pa, i, S);
     this.app.onChange(true);
   };
 
@@ -645,6 +1008,7 @@
     if (k === "v") this.app.setTool("select");
     else if (k === "p") this.app.setTool("pen");
     else if (k === "o") this.app.setTool("circle");
+    else if (k === "m" && !e.ctrlKey) this.toggleObjSym();
     else if (k === "i") this.app.setTool("image");
     else if (k === "c" && this.app.state.image) this.app.setTool("calib");
     else if (this.tool === "calib" && k === "enter") this.app.applyCalib();
@@ -665,7 +1029,9 @@
       const sel = this.selected();
       if (!sel) return;
       const pa = paths(sel)[this.selPath || 0] || sel.nodes;
-      if (this.selNode >= 0 && pa.length > 3) { pa.splice(this.selNode, 1); this.selNode = -1; }
+      const S = this.selNode >= 0 ? this._symOf(sel, pa) : null;
+      const del = S ? [...new Set([this.selNode].concat(S.part.map(q => q[this.selNode])))] : [this.selNode];
+      if (this.selNode >= 0 && pa.length - del.length >= 3) { del.sort((a, b) => b - a).forEach(i => pa.splice(i, 1)); this.selNode = -1; }
       else if (this.selNode >= 0) return; // contorno com 3 pontos: não apaga a forma por engano
       else { const del = new Set(this.selectedIds()); this.app.state.shapes = this.shapes().filter(s => !del.has(s.id)); this.select(null); }
       this.app.onChange(true);
@@ -673,11 +1039,39 @@
     }
   };
 
-  Editor.prototype._finishPen = function () {
-    const nodes = this.pen;
+  Editor.prototype._finishPen = function (closed) {
+    let nodes = this.pen;
+    // simetria: metade que começa e termina num eixo fecha espelhada; o que sobra do grupo vira cópia
+    const axes = nodes && nodes.length ? this.mirrorAxes(nodes[0]) : [];
     this.pen = null;
     this.penFuture = [];
     this.drag = null;
+    let extra = [], isSym = false;
+    if (axes.length && nodes && nodes.length >= 2) {
+      const tol = 8 / this.view.zoom;
+      const on = (q) => axes.filter(ax => Math.abs(axDist(q, ax)) < tol);
+      const sA = closed ? [] : on(nodes[0]), eA = closed ? [] : on(nodes[nodes.length - 1]);
+      const common = sA.find(a => eA.includes(a));
+      let used = [];
+      if (common) { nodes = closeOn(nodes, common); used = [common]; }
+      else if (sA.length && eA.length) { const ea = eA[0], sa = sA.find(a => a !== ea); if (sa) { nodes = closeOn(extendEnd(nodes, ea), sa); used = [sa, ea]; } }
+      // forma fechada (clique no 1º ponto, ou Enter fora do eixo) com 2+ pontos em cima do eixo e o resto todo de um
+      // lado: a borda em cima do eixo é a linha do meio, então junta com o espelho numa forma só (não duas metades)
+      for (const ax of axes) {
+        if (used.includes(ax)) continue;
+        const onAx = nodes.filter(q => Math.abs(axDist(q, ax)) < tol);
+        if (onAx.length < 2) continue;
+        const sd = nodes.filter(q => !onAx.includes(q)).map(q => axDist(q, ax));
+        if (!sd.length || !(sd.every(v => v > 0) || sd.every(v => v < 0))) continue;
+        const cp = JSON.parse(JSON.stringify(nodes));
+        cp.forEach((q, i) => { if (onAx.includes(nodes[i])) axProject(q, ax); });
+        const m = symmetrize(cp, ax, Math.sign(sd[0]));
+        if (m && m.length >= 3) { nodes = m; used.push(ax); }
+      }
+      isSym = used.length > 0;
+      const rest = axes.filter(a => !used.includes(a));
+      extra = symGroup(rest).map(Tr => () => mirrorPath(nodes, Tr));
+    }
     if (!nodes || nodes.length < 3) return;
     // redesenhar um contorno de uma forma avançada (botões do painel)
     const tgt = this.app.penTarget;
@@ -691,7 +1085,9 @@
       return;
     }
     const sh = this.app.newShape(nodes);
+    if (isSym) sh.sym = true;
     this.sel = sh.id; this.multi = new Set([sh.id]);
+    for (const mk of extra) { const c = this.app.newShape(mk()); if (isSym) c.sym = true; this.multi.add(c.id); }
     this.app.setTool("select");
     this.app.onSelect();
     this.app.onChange(true);
@@ -725,6 +1121,7 @@
     return { cx, cy, r };
   }
   Editor.circleNodes = circleNodes;
+  Editor.Sym = Sym;
   Editor.asCircle = asCircle;
   Editor.fitCircle = fitCircle;
   root.WS.Editor = Editor;
